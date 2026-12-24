@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isPrivacyMode } from "../privacy-mode";
 import type { McpPolicy, McpSetPolicyArgs } from "../../shared/onboarding";
 
 /**
@@ -30,14 +31,17 @@ export class McpPolicyStore {
 
   private load(): string[] {
     if (this.allowed) return this.allowed;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.env.file, "utf8")) as { v?: number; allowedRoots?: unknown };
-      if (parsed && parsed.v === POLICY_VERSION && Array.isArray(parsed.allowedRoots)) {
-        this.allowed = normalizeRoots(parsed.allowedRoots.filter((entry): entry is string => typeof entry === "string"));
-        return this.allowed;
+    // Privacy mode: the configured roots are neither read from nor written to disk; the defaults are used.
+    if (!isPrivacyMode()) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(this.env.file, "utf8")) as { v?: number; allowedRoots?: unknown };
+        if (parsed && parsed.v === POLICY_VERSION && Array.isArray(parsed.allowedRoots)) {
+          this.allowed = normalizeRoots(parsed.allowedRoots.filter((entry): entry is string => typeof entry === "string"));
+          return this.allowed;
+        }
+      } catch {
+        /* missing or corrupt: fall back to the defaults */
       }
-    } catch {
-      /* missing or corrupt: fall back to the defaults */
     }
     this.allowed = normalizeRoots(this.env.defaultRoots);
     return this.allowed;
@@ -49,10 +53,13 @@ export class McpPolicyStore {
 
   set(args: McpSetPolicyArgs): McpPolicy {
     const roots = normalizeRoots(args.allowedRoots, true);
-    fs.mkdirSync(path.dirname(this.env.file), { recursive: true });
-    const tmp = `${this.env.file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ v: POLICY_VERSION, allowedRoots: roots }, null, 2), "utf8");
-    fs.renameSync(tmp, this.env.file);
+    // Privacy mode: the choice lasts for this session only; mcp-policy.json is never written.
+    if (!isPrivacyMode()) {
+      fs.mkdirSync(path.dirname(this.env.file), { recursive: true });
+      const tmp = `${this.env.file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ v: POLICY_VERSION, allowedRoots: roots }, null, 2), "utf8");
+      fs.renameSync(tmp, this.env.file);
+    }
     this.allowed = roots;
     return this.get();
   }

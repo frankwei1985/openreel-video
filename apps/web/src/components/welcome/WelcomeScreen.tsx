@@ -22,6 +22,7 @@ import { cn } from "@openreel/ui";
 
 import { useProjectStore } from "../../stores/project-store";
 import { createEditorProject } from "../../services/project-creation";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { useUIStore } from "../../stores/ui-store";
 import { SOCIAL_MEDIA_PRESETS, type SocialMediaCategory } from "@openreel/core";
 import { useRouter } from "../../hooks/use-router";
@@ -190,6 +191,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
   const { track } = useAnalytics();
   const gate = useOnboardingGate();
   const bandOpen = useOnboardingStore((state) => state.bandOpen === true);
+  // Privacy mode has no saved projects to list or recover, so those entries stay hidden.
+  const privacy = isPrivacyMode();
   // Any other deliberate choice on the welcome screen retires the first-run band.
   const dismissBand = useCallback(() => {
     if (isDesktopRuntime()) useOnboardingStore.getState().skip("user");
@@ -328,7 +331,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
     );
   }
 
-  if (viewMode === "recent") {
+  if (viewMode === "recent" && !privacy) {
     return (
       <div className="fixed inset-0 z-50 bg-background flex flex-col">
         <header className="flex items-center justify-between px-6 py-4 border-b border-border">
@@ -518,21 +521,23 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
                 </span>
                 <span className="truncate">{t("Browse templates")}</span>
               </Button>
-              <Button
-                onClick={() => {
-                  dismissBand();
-                  setViewMode("recent");
-                }}
-                type="button"
-                aria-label={t("Recent projects")}
-                disabled={creating}
-                className="inline-flex min-w-0 items-center justify-center gap-1.5 font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-[12px] border border-border bg-bg-2 text-fg-2 hover:bg-bg-3 hover:text-fg rounded-xl"
-              >
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                  {<Clock size={16} aria-hidden />}
-                </span>
-                <span className="truncate">{t("Recent projects")}</span>
-              </Button>
+              {!privacy && (
+                <Button
+                  onClick={() => {
+                    dismissBand();
+                    setViewMode("recent");
+                  }}
+                  type="button"
+                  aria-label={t("Recent projects")}
+                  disabled={creating}
+                  className="inline-flex min-w-0 items-center justify-center gap-1.5 font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-[12px] border border-border bg-bg-2 text-fg-2 hover:bg-bg-3 hover:text-fg rounded-xl"
+                >
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                    {<Clock size={16} aria-hidden />}
+                  </span>
+                  <span className="truncate">{t("Recent projects")}</span>
+                </Button>
+              )}
               <Button
                 onClick={() => {
                   dismissBand();

@@ -8,6 +8,8 @@ import { setExternalReadOnly } from "../project-lock";
 import { createProjectStoreHost, type ProjectStoreHost } from "./collab-host";
 import { buildInviteLink, useCollabStore, type CollabInvite } from "./collab-store";
 import { translateNow } from "@openreel/i18n/translate";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
+import { safeGetItem, safeSetItem } from "../safe-storage";
 
 const PRESENCE_INTERVAL_MS = 100;
 const PING_INTERVAL_MS = 25_000;
@@ -17,14 +19,14 @@ const USER_KEY = "openreel.collab.userId";
 
 function readStorage(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return safeGetItem(key);
   } catch {
     return null;
   }
 }
 function writeStorage(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value);
+    safeSetItem(key, value);
   } catch {
     /* private mode: the value is simply not remembered */
   }
@@ -34,14 +36,32 @@ export function rememberedName(): string {
   return readStorage(NAME_KEY) ?? "";
 }
 
+/**
+ * Kept in memory for the whole session: privacy mode refuses the localStorage write, so reading it
+ * back alone would hand out a fresh identity on every call (and the media vault SDK reads the same
+ * key for its auth header).
+ */
+let memoryUserId: string | null = null;
+
 /** A stable anonymous id for the room-creation call (the cloud auth shim accepts any bearer id). */
 function anonymousUserId(): string {
-  let id = readStorage(USER_KEY);
-  if (!id) {
-    id = `anon-${crypto.randomUUID()}`;
-    writeStorage(USER_KEY, id);
+  const stored = readStorage(USER_KEY);
+  if (stored) {
+    memoryUserId = stored;
+    return stored;
   }
-  return id;
+  if (!memoryUserId) {
+    memoryUserId = `anon-${crypto.randomUUID()}`;
+    writeStorage(USER_KEY, memoryUserId);
+  }
+  return memoryUserId;
+}
+
+/** Collaboration sends the project structure to a server, so privacy mode refuses it outright. */
+function collabAllowed(): boolean {
+  if (!isPrivacyMode()) return true;
+  recordBlockedWrite("collab");
+  return false;
 }
 
 /** Only http(s)/ws(s) servers; the WebSocket URL is derived from the same host. */
@@ -258,6 +278,7 @@ function begin(invite: CollabInvite, name: string, adoptCurrentProject: boolean,
 
 /** Create a room from the open project and join it as the first editor. */
 export async function startCollab(options: { name: string; server?: string }): Promise<void> {
+  if (!collabAllowed()) throw new Error(translateNow("Collaboration is unavailable in privacy mode."));
   const server = normalizeServer(options.server ?? "");
   if (!server) throw new Error("That server address is not valid.");
   const response = await fetch(`${server}/v1/collab/rooms`, { method: "POST", headers: { Authorization: `Bearer ${anonymousUserId()}` } });
@@ -272,6 +293,10 @@ export async function startCollab(options: { name: string; server?: string }): P
 
 /** Join someone else's room; the open project is replaced by the shared one. */
 export function joinCollab(invite: CollabInvite, name: string): void {
+  if (!collabAllowed()) {
+    useCollabStore.getState().setError(translateNow("Collaboration is unavailable in privacy mode."));
+    return;
+  }
   const server = normalizeServer(invite.server);
   if (!server) {
     useCollabStore.getState().setError(translateNow("That invite points at an invalid server."));

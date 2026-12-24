@@ -1,4 +1,5 @@
 import type { NativeHardwareInfo } from "./native-profile";
+import { isPersistenceDisabled, reportBlockedWrite } from "../storage/persistence-gate";
 
 export type DeviceTier = "low" | "mid" | "high";
 
@@ -345,7 +346,11 @@ export function getCodecRecommendations(
   });
 }
 
+/** Session mirror used while persistence is disabled, so a fresh benchmark is not recomputed per call. */
+let memoryBenchmark: BenchmarkResult | undefined;
+
 function loadCachedBenchmark(): BenchmarkResult | undefined {
+  if (isPersistenceDisabled()) return memoryBenchmark;
   try {
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
@@ -362,6 +367,11 @@ function loadCachedBenchmark(): BenchmarkResult | undefined {
 }
 
 export function saveBenchmarkResult(result: BenchmarkResult): void {
+  if (isPersistenceDisabled()) {
+    reportBlockedWrite("device-profile");
+    memoryBenchmark = result;
+    return;
+  }
   try {
     const existing = localStorage.getItem(STORAGE_KEY);
     const data = existing ? JSON.parse(existing) : {};

@@ -1,4 +1,5 @@
-import { cleanupTempOnQuit, sweepStaleTemp } from "./temp-dir";
+import { initPrivacySandbox, isPrivacyMode, cleanupPrivacyRoot, sweepStalePrivacyRoots } from "./privacy-mode";
+import { cleanupTempOnQuit, setTempDirExclusiveOwner, sweepStaleTemp } from "./temp-dir";
 import { warmEncoderProbe } from "./sidecar/encoder-probe";
 import { nativeDecodeService } from "./decode/native-decode";
 import { app, BrowserWindow, ipcMain, screen, shell, type IpcMainInvokeEvent } from "electron";
@@ -8,6 +9,7 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import { macDownloadArgs } from "../shared/apple-silicon";
 import { AUDIO_WARM_ARGUMENT } from "../shared/audio-warm";
+import { PRIVACY_RENDERER_ARG } from "../shared/privacy";
 import { registerAppSchemePrivileges, handleAppScheme, handleAudioWarmScheme, APP_INDEX } from "./protocol";
 import { installNavigationGuard } from "./nav-guard";
 import { handle } from "./ipc";
@@ -99,6 +101,8 @@ import {
 } from "./ipc/media";
 import { fetchUrl } from "./ipc/fetch-url";
 import { registerIngestIpc, startIngestQueue, stopIngestQueue } from "./ingest/ipc";
+import { registerPrivacyIpc } from "./ipc/privacy";
+import { assertPrivacyChannelAllowed } from "./privacy-ipc-policy";
 import { cancelProjectManagerJobs, registerProjectManagerIpc } from "./project-manager/ipc";
 import { registerMediaBrowserIpc } from "./media-browser/ipc";
 import { registerWatchFoldersIpc, startWatchFolders, stopWatchFolders } from "./watch/ipc";
@@ -152,6 +156,11 @@ const mark = (label: string): void => {
     `[startup] ${label} t=${ms}ms uptime=${Math.round(process.uptime() * 1000)}ms cpu=${Math.round((cpu.user + cpu.system) / 1000)}ms`,
   );
 };
+// The very first statement of the main process: it moves userData / sessionData / crashDumps / logs
+// into a fresh temporary root before anything reads them. Imports are evaluated before this runs, so
+// nothing above may touch the profile paths at module load (they are all read lazily).
+initPrivacySandbox();
+
 mark("module-load");
 
 registerAppSchemePrivileges();
@@ -162,22 +171,30 @@ applyPerformanceSwitches();
 
 // Register crash/error reporting as early as possible so main-process faults and
 // process-gone events during startup are captured (POST to the cloud worker).
-initCrashReporter();
+// Privacy mode reports nothing: messages and stacks can carry user paths and file names.
+if (!isPrivacyMode()) initCrashReporter();
 
 // Single-instance lock: a second launch focuses the existing window instead of
 // opening a duplicate. Two instances would share the same autosave/IndexedDB
 // (data races) and could clobber each other's GPU cache, so only one runs.
+// Privacy mode skips the lock: it is derived from the userData path, which is a fresh temporary
+// profile there, so it means nothing — and a privacy launch must never take the real instance's
+// lock away. Privacy launches may therefore run side by side.
 const projectLocks = new ProjectLocks();
-const hasSingleInstanceLock = app.requestSingleInstanceLock();
+const hasSingleInstanceLock = isPrivacyMode() ? true : app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
-} else {
+} else if (!isPrivacyMode()) {
   // Only the owner of the profile may move caches. Do this before Chromium
   // starts the GPU process, then remove the retired data after startup.
   migrateGpuCacheOnUpgrade();
   // Only the surviving instance uses up a software-rendering fallback launch.
   consumeGpuFallbackLaunch();
 }
+
+// Only the lock owner may wipe the shared temp directory on quit; a privacy launch keeps its own
+// sandbox directory (see temp-dir.ts).
+setTempDirExclusiveOwner(!isPrivacyMode() && hasSingleInstanceLock);
 
 // Files the OS hands to the app (double-click, Open With, `OpenReel file.srt`, a second launch): held until the
 // editor renderer asks for them, then sent straight to it. See open-files.ts.
@@ -248,6 +265,8 @@ function createWindow(options: { hidden?: boolean } = {}): BrowserWindow {
       // The editor windows only: the preload starts the audio warm-up frame when it sees this.
       additionalArguments: [
         AUDIO_WARM_ARGUMENT,
+        // Privacy mode: the renderer reads the flag from its own argv (see shared/privacy.ts).
+        ...(isPrivacyMode() ? [PRIVACY_RENDERER_ARG] : []),
         ...macDownloadArgs(process.platform, app.isPackaged && app.runningUnderARM64Translation, app.getVersion()),
       ],
       ...(hidden ? { backgroundThrottling: false } : {}),
@@ -266,7 +285,8 @@ function createWindow(options: { hidden?: boolean } = {}): BrowserWindow {
     // ready-to-show alone so the 3 s fallback path also wires the updater. electron-updater is ~12-15 ms of
     // main-thread evaluation, and right after the first paint the main thread is serving the editor's
     // ~55 app:// chunk requests; the update check is not time-critical, so it waits for them.
-    setTimeout(initAutoUpdater, UPDATER_START_DELAY_MS);
+    // Privacy mode never checks for updates: the download cache lives outside the temporary profile.
+    if (!isPrivacyMode()) setTimeout(initAutoUpdater, UPDATER_START_DELAY_MS);
     // ready-to-show can precede the welcome screen by hundreds of ms. Give
     // the renderer first use of the CPU before launching ffmpeg smoke tests.
     // An early export still starts the same cached probe on demand.
@@ -308,6 +328,9 @@ app.whenReady().then(async () => {
   await loadDictionary(initialLanguage.locale);
   if (!hasSingleInstanceLock) return;
   mark("whenReady");
+  // Temporary profiles left behind by a crashed or force-killed privacy session (will-quit never
+  // ran). A root whose owner process is still alive is kept, so a second privacy launch is safe.
+  sweepStalePrivacyRoots();
   setEditorWindowFactory(() => createWindow({ hidden: true }));
   // A previous run killed mid-export leaves `openreel-*.part` in the temp folder; they are never a finished file.
   setTimeout(() => void sweepPartFiles(tmpdir(), 60_000, "openreel-").catch(() => undefined), 15_000);
@@ -384,6 +407,7 @@ app.whenReady().then(async () => {
   registerWatchFoldersIpc();
   registerRenderCacheIpc();
   registerPlughostIpc();
+  registerPrivacyIpc();
   handle(CHANNELS.mediaGenerateProxy, proxyArgsSchema, generateProxy);
   handle(CHANNELS.mediaTranscode, transcodeArgsSchema, transcode);
   handle(CHANNELS.mediaExtractAudioWav, extractAudioArgsSchema, extractAudioWav);
@@ -402,29 +426,35 @@ app.whenReady().then(async () => {
   );
   ipcMain.handle(
     CHANNELS.auroraStartPreviewSession,
-    async (event, raw) =>
-      auroraPreviewSessionStartResultSchema.parse(
+    async (event, raw) => {
+      assertPrivacyChannelAllowed(CHANNELS.auroraStartPreviewSession, raw);
+      return auroraPreviewSessionStartResultSchema.parse(
         await startAuroraPreviewSession(
           event.sender,
           auroraPreviewSessionStartArgsSchema.parse(raw) as AuroraPreviewSessionStartArgs,
         ),
-      ),
+      );
+    },
   );
   ipcMain.handle(CHANNELS.auroraCancelPreviewSession, async (event, raw) => {
+    assertPrivacyChannelAllowed(CHANNELS.auroraCancelPreviewSession, raw);
     const { sessionId } = auroraPreviewSessionCancelArgsSchema.parse(raw);
     await cancelAuroraPreviewSession(sessionId, event.sender);
   });
   ipcMain.handle(
     CHANNELS.auroraStartSequenceSession,
-    async (event, raw) =>
-      auroraSequenceSessionStartResultSchema.parse(
+    async (event, raw) => {
+      assertPrivacyChannelAllowed(CHANNELS.auroraStartSequenceSession, raw);
+      return auroraSequenceSessionStartResultSchema.parse(
         await startAuroraSequenceSession(
           event.sender,
           auroraSequenceSessionStartArgsSchema.parse(raw) as AuroraSequenceSessionStartArgs,
         ),
-      ),
+      );
+    },
   );
   ipcMain.handle(CHANNELS.auroraCancelSequenceSession, async (event, raw) => {
+    assertPrivacyChannelAllowed(CHANNELS.auroraCancelSequenceSession, raw);
     const { sessionId } = auroraSequenceSessionCancelArgsSchema.parse(raw);
     await cancelAuroraSequenceSession(sessionId, event.sender);
   });
@@ -452,7 +482,10 @@ app.whenReady().then(async () => {
     await shell.openPath(root);
   });
   handle(CHANNELS.cloudFetch, cloudFetchArgsSchema, cloudFetch);
-  ipcMain.handle(CHANNELS.exportStart, (e, raw) => startExport(e.sender, raw));
+  ipcMain.handle(CHANNELS.exportStart, (e, raw) => {
+    assertPrivacyChannelAllowed(CHANNELS.exportStart, raw);
+    return startExport(e.sender, raw);
+  });
   handle(
     CHANNELS.exportWriteAudioWav,
     z.object({ jobId: z.string(), wav: z.instanceof(ArrayBuffer) }),
@@ -470,7 +503,10 @@ app.whenReady().then(async () => {
   handle(CHANNELS.exportFinishAudio, z.object({ jobId: z.string() }), finishAudio);
   handle(CHANNELS.exportEncodeDolbyAudio, encodeDolbyAudioArgsSchema, encodeDolbyAudio);
   handle(CHANNELS.exportCancel, z.object({ jobId: z.string() }), cancelExport);
-  ipcMain.handle(CHANNELS.exportSegmentsStart, (e, raw) => startSegmentExport(e.sender, raw));
+  ipcMain.handle(CHANNELS.exportSegmentsStart, (e, raw) => {
+    assertPrivacyChannelAllowed(CHANNELS.exportSegmentsStart, raw);
+    return startSegmentExport(e.sender, raw);
+  });
   handle(CHANNELS.exportSegmentsCancel, z.object({ sessionId: z.string() }), cancelSegmentExport);
   handle(CHANNELS.exportSegmentsInit, z.object({ sessionId: z.string() }), segmentWorkerInit);
   handle(CHANNELS.exportSegmentsNext, z.object({ sessionId: z.string() }), segmentWorkerNext);
@@ -543,6 +579,10 @@ app.whenReady().then(async () => {
     windowIsMaximized(BrowserWindow.fromWebContents(e.sender)),
   );
   ipcMain.on(CHANNELS.crashReport, (_e, raw) => {
+    // Privacy mode: message / stack / context can carry user paths and file names, so a renderer
+    // error is never forwarded.
+    if (isPrivacyMode()) return;
+    assertPrivacyChannelAllowed(CHANNELS.crashReport, raw);
     const payload = (raw ?? {}) as {
       message?: unknown;
       stack?: unknown;
@@ -578,16 +618,22 @@ app.whenReady().then(async () => {
   startIngestQueue();
   mark("ingest-queue");
   // Watch folders start a moment after launch so scanning never competes with the first paint.
-  setTimeout(() => startWatchFolders(), 1500);
+  // Privacy mode never starts them: their config, ledger (file names + fingerprints) and rendered
+  // outputs would land in real user folders.
+  if (!isPrivacyMode()) setTimeout(() => startWatchFolders(), 1500);
   // Drop temp files left by crashed sessions; never blocks startup.
   void sweepStaleTemp().catch(() => undefined);
-  startMcpServer().catch((error) =>
-    reportError({
-      type: "mcp-start-failed",
-      source: "main",
-      message: error instanceof Error ? error.message : String(error),
-    }),
-  );
+  // Privacy mode never starts the MCP server: its endpoint file lives in the home directory and
+  // holds a bearer token, outside the redirected profile.
+  if (!isPrivacyMode()) {
+    startMcpServer().catch((error) =>
+      reportError({
+        type: "mcp-start-failed",
+        source: "main",
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
   const onMenuAction = (id: string) => {
     if (id === "openLicenses") {
       const dir = app.isPackaged
@@ -667,5 +713,11 @@ app.on("will-quit", () => {
   stopWatchFolders();
   disposePlughost();
   cleanupTempOnQuit();
+  // Privacy mode: remove the temporary profile so nothing of the session stays on this machine.
+  cleanupPrivacyRoot();
   void stopMcpServer();
 });
+
+// A crash or a forced kill never reaches will-quit, so the exit hook is the last chance to remove
+// the temporary privacy profile.
+process.on("exit", cleanupPrivacyRoot);

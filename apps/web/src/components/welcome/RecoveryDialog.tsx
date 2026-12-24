@@ -23,6 +23,7 @@ import {
   ScrollArea,
 } from "@openreel/ui";
 import type { AutoSaveMetadata } from "../../services/auto-save";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { useT } from "@openreel/i18n/react";
 
 interface Props {
@@ -131,7 +132,8 @@ export function RecoveryDialog({
       if (mounted.current) setClearing(false);
     }
   }
-  if (!latest) return null;
+  // Privacy mode keeps no saves, so there is never anything to recover.
+  if (!latest || isPrivacyMode()) return null;
   return (
     <Dialog
       open

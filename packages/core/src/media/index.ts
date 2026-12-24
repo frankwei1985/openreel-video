@@ -1,6 +1,10 @@
 // Engine
 export { getMediaEngine, initializeMediaEngine } from "./mediabunny-engine";
 
+// Media source factory (local Blob or remote object-storage reference)
+export { createMediaSource } from "./media-source";
+export type { MediaSourceOptions } from "./media-source";
+
 // FFmpeg Fallback
 export { FFmpegFallback, getFFmpegFallback } from "./ffmpeg-fallback";
 

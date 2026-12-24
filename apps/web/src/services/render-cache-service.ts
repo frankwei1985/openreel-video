@@ -40,6 +40,7 @@ import {
   maxWidthFor,
   readRenderCachePrefs,
 } from "./render-cache-prefs";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 import { translateNow } from "@openreel/i18n/translate";
 
 const DEFAULT_BUDGET = 2 * 1024 * 1024 * 1024;
@@ -356,7 +357,9 @@ class RenderCacheService {
       // The old project's index is written out before the new one opens, and only then is its lock freed.
       if (previous) await previous.detach().catch(() => undefined);
       releasePrevious?.();
-      const owner = await this.acquireProjectLock(key);
+      const privacy = isPrivacyMode();
+      if (privacy) recordBlockedWrite("render-cache");
+      const owner = privacy ? false : await this.acquireProjectLock(key);
       const backend = await openRenderCacheBackend(key, owner);
       this.backendKind = backend.kind;
       this.persistentSession = backend.persistent;
@@ -610,7 +613,7 @@ class RenderCacheService {
     await this.ready;
     const removed = await cache.deleteAll();
     this.stats.clear();
-    if (options.allProjects) {
+    if (options.allProjects && !isPrivacyMode()) {
       try {
         const bridge = desktopBridge();
         if (bridge) await bridge.clearAll();

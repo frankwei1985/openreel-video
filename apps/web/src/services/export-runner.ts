@@ -13,6 +13,7 @@ import {
   type Project,
 } from "@openreel/core";
 import { translateNow } from "@openreel/i18n/translate";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 export interface ExportRunnerState {
   isExporting: boolean;
@@ -324,6 +325,13 @@ async function createFallbackWritable(
   filename: string,
   mime: string,
 ): Promise<FileSystemWritableFileStream> {
+  if (isPrivacyMode()) {
+    // Privacy mode: no OPFS temporary file. The user already had the chance to pick a location
+    // (createDownloadWritable tries the desktop dialog and showSaveFilePicker first), so the only
+    // remaining destination is the in-memory download with its 128MB cap.
+    recordBlockedWrite("export-opfs-tmp");
+    return createBufferedDownloadWritable(filename, mime);
+  }
   return (await createOpfsDownloadWritable(filename)) ?? createBufferedDownloadWritable(filename, mime);
 }
 

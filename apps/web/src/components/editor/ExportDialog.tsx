@@ -138,6 +138,7 @@ import { exportFilename } from "../../services/export-runner";
 import type { CaptionExportSettings } from "@openreel/core";
 import { useT } from "@openreel/i18n/react";
 import { translateNow } from "@openreel/i18n/translate";
+import { safeGetItem, safeSetItem } from "../../services/safe-storage";
 
 const MobileExportSheet = lazy(() =>
   import("./mobile/MobileExportSheet").then((module) => ({
@@ -429,7 +430,7 @@ const UsePreviewsToggle: React.FC<{
 const SMART_RENDER_KEY = "openreel.export.smartRender";
 const readSmartRenderPreference = (): boolean => {
   try {
-    return window.localStorage.getItem(SMART_RENDER_KEY) !== "off";
+    return safeGetItem(SMART_RENDER_KEY) !== "off";
   } catch {
     return true;
   }
@@ -516,7 +517,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   const [smartRenderOn, setSmartRenderOn] = useState<boolean>(readSmartRenderPreference);
   useEffect(() => {
     try {
-      window.localStorage.setItem(SMART_RENDER_KEY, smartRenderOn ? "on" : "off");
+      safeSetItem(SMART_RENDER_KEY, smartRenderOn ? "on" : "off");
     } catch {
       /* preference only */
     }

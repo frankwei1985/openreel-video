@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parsePluginPackage } from "../../../../../packages/core/src/plugins/package";
+import { privacyPath } from "../privacy-mode";
 
 /**
  * Effect plugins installed on this machine: one folder per plugin id under
@@ -79,7 +80,8 @@ let singleton: PluginFolderStore | null = null;
 export function getPluginFolderStore(): PluginFolderStore {
   if (!singleton) {
     const { app } = require("electron") as typeof import("electron");
-    singleton = new PluginFolderStore(path.join(app.getPath("userData"), "plugins"));
+    // Privacy mode: installed plugins live in the temporary privacy root, so nothing stays in the profile.
+    singleton = new PluginFolderStore(privacyPath("plugins") ?? path.join(app.getPath("userData"), "plugins"));
   }
   return singleton;
 }

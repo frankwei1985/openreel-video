@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { safeGetItem, safeSetItem } from "../services/safe-storage";
 import type { OpenReelBrowserEntry, OpenReelBrowserListing } from "../types/global";
 
 export type BrowserView = "icons" | "list";
@@ -19,7 +20,7 @@ interface Prefs {
 
 function readPrefs(): Prefs {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    const parsed = JSON.parse(safeGetItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
     return {
       view: parsed.view === "list" ? "list" : "icons",
       favourites: Array.isArray(parsed.favourites) ? parsed.favourites.filter((f): f is BrowserFavourite => !!f && typeof f.path === "string" && typeof f.name === "string").slice(0, 50) : [],
@@ -31,7 +32,7 @@ function readPrefs(): Prefs {
 }
 function writePrefs(prefs: Prefs): void {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    safeSetItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     /* storage unavailable: preferences last for this session */
   }

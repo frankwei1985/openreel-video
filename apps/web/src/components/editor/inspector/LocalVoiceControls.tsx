@@ -5,6 +5,7 @@ import {
   type LocalSpeechRequest,
   type LocalVoice,
 } from "@openreel/core/audio/local-speech";
+import { safeGetItem, safeSetItem } from "../../../services/safe-storage";
 
 const defaultUrl = "http://127.0.0.1:8080/v1";
 const providers = ["ElevenLabs", "AudioCpp-Desktop", "qwentts.cpp", "local"] as const;
@@ -15,7 +16,7 @@ const labelClass = "block min-w-0 space-y-1 text-[10px] text-fg-2";
 
 function initialProvider(): Provider {
   try {
-    const saved = localStorage.getItem(key);
+    const saved = safeGetItem(key);
     return providers.find(p => p === saved) ?? "ElevenLabs";
   } catch {
     return "ElevenLabs";
@@ -56,7 +57,7 @@ export function useLocalVoice() {
     setModel("");
     setProvider(next);
     // Never persist a key, a voice ID, or the text to be spoken.
-    try { localStorage.setItem(key, next); } catch { /* Storage can be unavailable. */ }
+    try { safeSetItem(key, next); } catch { /* Storage can be unavailable. */ }
   }
 
   async function loadVoices(onError: (error: string | null) => void) {

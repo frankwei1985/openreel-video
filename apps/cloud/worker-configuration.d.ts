@@ -4,4 +4,5 @@ interface Env {
 	ENVIRONMENT: "production";
 	TEMPLATES_BUCKET: R2Bucket;
 	SHARES_BUCKET: R2Bucket;
+	MEDIA_BUCKET: R2Bucket;
 }

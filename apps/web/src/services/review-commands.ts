@@ -20,6 +20,8 @@ import { useTimelineStore } from "../stores/timeline-store";
 import { useUIStore } from "../stores/ui-store";
 import { toast } from "../stores/notification-store";
 import { download, seekToMarker, type MarkerExportFile } from "./marker-commands";
+import { isPrivacyMode } from "./privacy-mode";
+import { safeGetItem, safeSetItem } from "./safe-storage";
 import { translateNow } from "@openreel/i18n/translate";
 
 /**
@@ -35,17 +37,23 @@ export const RESOLVED_COMMENT_COLOR = "#22c55e";
 const AUTHOR_KEY = "openreel.review.author";
 const DEFAULT_AUTHOR = "Me";
 
+/** This session's author while privacy mode refuses the write, so a comment keeps the name just typed. */
+let sessionAuthor: string | null = null;
+
 export function getReviewAuthor(): string {
   try {
-    return window.localStorage.getItem(AUTHOR_KEY)?.trim() || DEFAULT_AUTHOR;
+    const stored = isPrivacyMode() ? sessionAuthor : safeGetItem(AUTHOR_KEY);
+    return stored?.trim() || DEFAULT_AUTHOR;
   } catch {
     return DEFAULT_AUTHOR;
   }
 }
 
 export function setReviewAuthor(name: string): void {
+  const value = name.trim() || DEFAULT_AUTHOR;
+  sessionAuthor = value;
   try {
-    window.localStorage.setItem(AUTHOR_KEY, name.trim() || DEFAULT_AUTHOR);
+    safeSetItem(AUTHOR_KEY, value);
   } catch {
     // Private windows can refuse storage; the name then lasts for this session only.
   }

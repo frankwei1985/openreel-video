@@ -111,6 +111,7 @@ import {
   claimNativeSource,
   NativeCanvasSink,
   createMediaImageBitmap,
+  createMediaSource,
   isDevelopedRaw,
   mediaImageVersion,
   frameSampleTime,
@@ -5246,7 +5247,7 @@ export const Preview: React.FC = () => {
 
         try {
           const mediabunny = await import("mediabunny");
-          const { Input, ALL_FORMATS, BlobSource, CanvasSink } = mediabunny;
+          const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
 
           previewProxyCache.noteDecode(clip.mediaId, mediaItem.blob);
           // ProRes and friends: frames come from the desktop sidecar, no proxy needed.
@@ -5259,7 +5260,7 @@ export const Preview: React.FC = () => {
             videoTrack = { computeDuration: async () => nativeSource.duration };
           } else {
             const mediabunnyInput = new Input({
-              source: new BlobSource(mediaItem.blob),
+              source: createMediaSource(mediaItem.blob),
               formats: ALL_FORMATS,
             });
             input = mediabunnyInput;
@@ -5633,7 +5634,7 @@ export const Preview: React.FC = () => {
 
       try {
         const mediabunny = await import("mediabunny");
-        const { Input, ALL_FORMATS, BlobSource, CanvasSink } = mediabunny;
+        const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
 
         previewProxyCache.noteDecode(clip.mediaId, mediaItem.blob);
         const nativeSource = await claimNativeSource(mediaItem.blob);
@@ -5648,7 +5649,7 @@ export const Preview: React.FC = () => {
           };
         }
         const input = new Input({
-          source: new BlobSource(mediaItem.blob),
+          source: createMediaSource(mediaItem.blob),
           formats: ALL_FORMATS,
         });
 

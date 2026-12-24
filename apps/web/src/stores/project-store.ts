@@ -110,6 +110,7 @@ import {
   restoreMediaItem,
 } from "../utils/media-recovery";
 import { projectManager } from "../services/project-manager";
+import { isPrivacyMode } from "../services/privacy-mode";
 import {
   planCreationObjectEdit,
   type CreationObjectEditPatch,
@@ -3060,6 +3061,10 @@ export const useProjectStore = create<ProjectState>()(
 
       // Auto-save methods
       initializeAutoSave: async () => {
+        if (isPrivacyMode()) {
+          // Privacy mode: no auto-save database, no dirty subscription, no automatic versions.
+          return;
+        }
         if (autoSaveInitialized) return;
         if (autoSaveInitializationPromise) return autoSaveInitializationPromise;
         const initialize = async () => {
@@ -3134,11 +3139,17 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       checkForRecovery: async () => {
+        if (isPrivacyMode()) {
+          return [];
+        }
         const { project } = get();
         return autoSaveManager.checkForRecovery(project.id);
       },
 
       recoverFromAutoSave: async (saveId: string) => {
+        if (isPrivacyMode()) {
+          return false;
+        }
         if (recoveringAutoSave) return false;
         recoveringAutoSave = true;
         const previousProjectId = get().project.id;
@@ -3212,6 +3223,9 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       forceSave: async () => {
+        if (isPrivacyMode()) {
+          return;
+        }
         await autoSaveManager.forceSave(get().getFullProject());
       },
 

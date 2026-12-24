@@ -10,13 +10,14 @@ import { setMediaMetadata, type MediaMetadataEdit } from "../../services/media-m
 import { desktopBrowserBridge, rereadXmpForItem, writeSidecarForItem } from "../../services/media-browser";
 import { useT } from "@openreel/i18n/react";
 import { translateNow } from "@openreel/i18n/translate";
+import { safeGetItem, safeSetItem } from "../../services/safe-storage";
 
 const FIELD = "w-full rounded-md border border-border bg-bg-2 px-2 py-1 text-[12px] text-fg outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const SYNC_KEY = "openreel-xmp-sidecar-sync";
 
 function readSync(): boolean {
   try {
-    return localStorage.getItem(SYNC_KEY) === "1";
+    return safeGetItem(SYNC_KEY) === "1";
   } catch {
     return false;
   }
@@ -218,7 +219,7 @@ export function MetadataPanel() {
                 onChange={(event) => {
                   setSync(event.target.checked);
                   try {
-                    localStorage.setItem(SYNC_KEY, event.target.checked ? "1" : "0");
+                    safeSetItem(SYNC_KEY, event.target.checked ? "1" : "0");
                   } catch {
                     /* the choice lasts for this session */
                   }

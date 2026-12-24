@@ -2,8 +2,12 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isPreference, resolveLocale, type LanguagePreference, type Locale } from "@openreel/i18n";
 import { translate } from "@openreel/i18n/translate";
+import { isPrivacyMode } from "./privacy-mode";
 
 let currentLocale: Locale = "en";
+
+/** Privacy mode: the choice is kept for this session only; language.json is never read or written. */
+let memoryPreference: LanguagePreference | null = null;
 
 /** The locale the main process should use for native dialogs and window titles. */
 export function setCurrentLocale(locale: Locale): void {
@@ -29,16 +33,24 @@ export function readLanguageState(
   systemLanguages: readonly string[],
 ): LanguageState {
   let preference: LanguagePreference = "system";
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { preference?: unknown };
-    if (isPreference(parsed.preference)) preference = parsed.preference;
-  } catch {
-    // Missing or unreadable file: follow the system.
+  if (isPrivacyMode()) {
+    preference = memoryPreference ?? "system";
+  } else {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as { preference?: unknown };
+      if (isPreference(parsed.preference)) preference = parsed.preference;
+    } catch {
+      // Missing or unreadable file: follow the system.
+    }
   }
   return { preference, locale: resolveLocale(preference, systemLanguages) };
 }
 
 export function writeLanguagePreference(file: string, preference: LanguagePreference): void {
+  if (isPrivacyMode()) {
+    memoryPreference = preference;
+    return;
+  }
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ preference }, null, 2), "utf8");

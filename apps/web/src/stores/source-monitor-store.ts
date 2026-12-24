@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { safeGetItem, safeSetItem } from "../services/safe-storage";
 
 /**
  * State of the Source monitor: which media is loaded, its own playhead, and
@@ -47,7 +48,7 @@ export function pushSourceHistory(history: readonly string[], mediaId: string): 
 
 function readMarks(projectId: string): Record<string, SourceMarks> {
   try {
-    const raw = localStorage.getItem(MARKS_KEY + projectId);
+    const raw = safeGetItem(MARKS_KEY + projectId);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
@@ -76,7 +77,7 @@ interface PersistedHistory {
 function readHistory(projectId: string): PersistedHistory {
   const empty: PersistedHistory = { history: [], positions: {} };
   try {
-    const raw = localStorage.getItem(HISTORY_KEY + projectId);
+    const raw = safeGetItem(HISTORY_KEY + projectId);
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as { history?: unknown; positions?: unknown } | null;
     if (!parsed || typeof parsed !== "object") return empty;
@@ -100,7 +101,7 @@ function writeHistory(projectId: string | null, history: readonly string[], posi
   try {
     const kept: Record<string, number> = {};
     for (const id of history) if (positions[id] !== undefined) kept[id] = positions[id];
-    localStorage.setItem(HISTORY_KEY + projectId, JSON.stringify({ history, positions: kept }));
+    safeSetItem(HISTORY_KEY + projectId, JSON.stringify({ history, positions: kept }));
   } catch {
     /* storage unavailable: history lasts for this session only */
   }
@@ -108,7 +109,7 @@ function writeHistory(projectId: string | null, history: readonly string[], posi
 
 function writeMarks(projectId: string, marks: Record<string, SourceMarks>) {
   try {
-    localStorage.setItem(MARKS_KEY + projectId, JSON.stringify(marks));
+    safeSetItem(MARKS_KEY + projectId, JSON.stringify(marks));
   } catch {
     /* storage unavailable: marks last for this session only */
   }

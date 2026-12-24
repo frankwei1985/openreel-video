@@ -5,6 +5,11 @@ const mediaFormats: Record<string, string> = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
 };
 
+/** Media types the vault accepts; same whitelist `sharedFile` derives stored names from. */
+export function isSupportedMediaType(mime = ''): boolean {
+  return Object.hasOwn(mediaFormats, mime.split(';')[0].trim().toLowerCase());
+}
+
 /** Use one name for storage, metadata and the attachment served to the browser. */
 export function sharedFile(filename = '', mime = '') {
   const type = mime.split(';')[0].trim().toLowerCase();

@@ -7,6 +7,7 @@ import {
   type ChunkStore,
   type OpfsDirectoryLike,
 } from "@openreel/core";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 /**
  * Where render files live. Desktop: the scratch-disk folder, written by the main process. Browser: the Origin
@@ -104,6 +105,8 @@ async function opfsProjectDir(projectKey: string): Promise<OpfsDirectoryLike> {
 
 /** Remove other projects' OPFS render files that have not been written for two weeks. */
 export async function sweepStaleOpfsProjects(keepProjectKey: string, now = Date.now()): Promise<number> {
+  // Privacy mode: no OPFS directory may be created, not even to sweep it.
+  if (isPrivacyMode()) return 0;
   let removed = 0;
   try {
     const root = await navigator.storage.getDirectory();
@@ -132,6 +135,8 @@ export async function sweepStaleOpfsProjects(keepProjectKey: string, now = Date.
 }
 
 export async function deleteAllOpfsRenderFiles(): Promise<void> {
+  // Privacy mode: no OPFS directory may be created, not even to delete it.
+  if (isPrivacyMode()) return;
   try {
     const root = await navigator.storage.getDirectory();
     await root.removeEntry(OPFS_ROOT, { recursive: true });
@@ -159,6 +164,12 @@ export function backendKeyPrefix(projectKey: string): string {
 }
 
 export async function openRenderCacheBackend(projectKey: string, persistent: boolean): Promise<RenderCacheBackend> {
+  if (isPrivacyMode()) {
+    // Privacy mode: rendered frames are user content, so only the in-memory backend is allowed
+    // (no desktop scratch disk, no OPFS directory, no IndexedDB store).
+    if (persistent) recordBlockedWrite("render-cache");
+    return { store: new MemoryChunkStore(), kind: "memory", keyPrefix: "", persistent: false };
+  }
   if (persistent) {
     const bridge = desktopBridge();
     if (bridge) {

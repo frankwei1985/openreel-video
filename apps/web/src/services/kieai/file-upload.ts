@@ -13,6 +13,8 @@
 
 import { kieaiPostForm } from "./client";
 import type { UploadedFile, UploadOptions } from "./types";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
+import { translateNow } from "@openreel/i18n/translate";
 
 const UPLOAD_STREAM_PATH = "/api/file-stream-upload";
 
@@ -36,6 +38,14 @@ export async function uploadFileStream(
   options: UploadOptions = {},
   signal?: AbortSignal,
 ): Promise<UploadedFile> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("third-party-upload");
+    throw new Error(
+      translateNow(
+        "Uploading files to third-party services is unavailable in privacy mode.",
+      ),
+    );
+  }
   const form = new FormData();
   form.append("file", file);
   form.append("uploadPath", options.uploadPath ?? "openreel");

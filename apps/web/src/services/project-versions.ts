@@ -11,6 +11,7 @@ import {
   type VersionPolicy,
 } from "@openreel/core";
 import { serializeProjectForAutoSave } from "./auto-save";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 /**
  * Persistence for project versions.
@@ -191,19 +192,23 @@ async function listRecords(projectId: string): Promise<ProjectVersionRecord[]> {
 }
 
 export async function listVersions(projectId: string): Promise<ProjectVersionMeta[]> {
+  if (isPrivacyMode()) return [];
   return (await listRecords(projectId)).map(versionMeta);
 }
 
 export async function getVersion(projectId: string, id: string): Promise<ProjectVersionRecord | null> {
+  if (isPrivacyMode()) return null;
   return (await listRecords(projectId)).find((r) => r.id === id) ?? null;
 }
 
 export async function deleteVersions(ids: readonly string[]): Promise<void> {
+  if (isPrivacyMode()) return;
   for (const backend of await backends()) await backend.remove(ids);
 }
 
 /** Apply the retention policy to a project's versions. Returns the ids removed. */
 export async function pruneVersions(projectId: string, policy: VersionPolicy = DEFAULT_VERSION_POLICY): Promise<string[]> {
+  if (isPrivacyMode()) return [];
   const doomed = versionsToPrune(await listVersions(projectId), policy);
   if (doomed.length > 0) await deleteVersions(doomed);
   return doomed;
@@ -221,6 +226,14 @@ export interface CreateVersionOptions {
 export async function createVersion(project: Project, options: CreateVersionOptions): Promise<ProjectVersionMeta> {
   const data = options.data ?? serializeProjectForAutoSave(project);
   const record = createVersionRecord({ id: uuidv4(), project, data, kind: options.kind, name: options.name });
+  if (isPrivacyMode()) {
+    // Privacy mode: neither IndexedDB nor the `.versions.json` sidecar beside the project file may be
+    // written. The caller still gets its meta so the Versions UI flow stays intact; the version itself
+    // exists for this call only (listVersions answers [] and getVersion answers null).
+    recordBlockedWrite("project-versions");
+    notifyVersionsChanged();
+    return versionMeta(record);
+  }
   const [target] = await backends();
   await target.put(record);
   await pruneVersions(project.id, options.policy);
@@ -229,6 +242,7 @@ export async function createVersion(project: Project, options: CreateVersionOpti
 }
 
 export async function removeVersion(id: string): Promise<void> {
+  if (isPrivacyMode()) return;
   await deleteVersions([id]);
   notifyVersionsChanged();
 }

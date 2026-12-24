@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,6 +10,8 @@ import type {
   RiggingBackendProbe,
 } from "../../shared/ipc-contract";
 import { blenderCandidates, isExecutable } from "./blender-path";
+import { PRIVACY_BLOCKED_PREFIX, redirectWritePathForPrivacy } from "../privacy-ipc-policy";
+import { isPrivacyMode, privacyPath } from "../privacy-mode";
 
 const execFileAsync = promisify(execFile);
 const RIG_JOB_TIMEOUT_MS = 180_000;
@@ -66,7 +68,39 @@ async function availableBlender(): Promise<RiggingBackendProbe> {
 }
 
 async function tempRiggingDir(): Promise<string> {
-  return mkdtemp(path.join(os.tmpdir(), "openreel-rigging-"));
+  if (!isPrivacyMode()) return mkdtemp(path.join(os.tmpdir(), "openreel-rigging-"));
+  // Privacy mode: the downloaded model, the rig script and the report must stay inside the sandbox.
+  const base = privacyPath("rigging");
+  if (!base) {
+    throw new Error(`${PRIVACY_BLOCKED_PREFIX} The privacy sandbox is not initialized, so rigging was refused.`);
+  }
+  await mkdir(base, { recursive: true });
+  return mkdtemp(path.join(base, "openreel-rigging-"));
+}
+
+function isInside(dir: string, target: string): boolean {
+  const relative = path.relative(dir, path.resolve(target));
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/**
+ * Remove the job's scratch directory (downloaded model, rig script, report). A default output that
+ * lives inside it is kept, because the caller still reads it through the returned outputUrl.
+ */
+async function removeWorkDir(workDir: string, outputPath: string | null): Promise<void> {
+  try {
+    if (!outputPath || !isInside(workDir, outputPath)) {
+      await rm(workDir, { recursive: true, force: true });
+      return;
+    }
+    const keep = path.basename(outputPath);
+    for (const entry of await readdir(workDir)) {
+      if (entry === keep) continue;
+      await rm(path.join(workDir, entry), { recursive: true, force: true });
+    }
+  } catch {
+    // Best effort: a locked file only leaves the scratch directory behind.
+  }
 }
 
 function extensionFromUrl(url: string): string {
@@ -95,7 +129,9 @@ async function resolveModelInput(modelUrl: string, workDir: string): Promise<str
 }
 
 async function resolveRigOutput(args: RigHumanoidModelArgs, workDir: string): Promise<string> {
-  const outputPath = args.outputPath?.trim() || path.join(workDir, "rigged-model.glb");
+  const requested = args.outputPath?.trim();
+  // Privacy mode: a caller-supplied path must not land in the user's folders (fail-closed redirect).
+  const outputPath = requested ? redirectWritePathForPrivacy(requested) : path.join(workDir, "rigged-model.glb");
   await mkdir(path.dirname(outputPath), { recursive: true });
   return outputPath;
 }
@@ -378,65 +414,71 @@ export async function rigHumanoidModel(
   }
 
   const workDir = await tempRiggingDir();
-  const inputPath = await resolveModelInput(args.modelUrl, workDir);
-  const outputPath = await resolveRigOutput(args, workDir);
-  const reportPath = path.join(workDir, "rig-report.json");
-  const scriptPath = await writeRigScript(workDir);
+  let outputPath: string | null = null;
 
   try {
-    await execFileAsync(
-      backend.path,
-      [
-        "--background",
-        "--factory-startup",
-        "--python",
-        scriptPath,
-        "--",
-        "--input",
-        inputPath,
-        "--output",
+    const inputPath = await resolveModelInput(args.modelUrl, workDir);
+    outputPath = await resolveRigOutput(args, workDir);
+    const reportPath = path.join(workDir, "rig-report.json");
+    const scriptPath = await writeRigScript(workDir);
+
+    try {
+      await execFileAsync(
+        backend.path,
+        [
+          "--background",
+          "--factory-startup",
+          "--python",
+          scriptPath,
+          "--",
+          "--input",
+          inputPath,
+          "--output",
+          outputPath,
+          "--report",
+          reportPath,
+          "--name",
+          args.name ?? "OpenReelHumanoid",
+          ...(args.heightMeters ? ["--height-meters", String(args.heightMeters)] : []),
+          ...(args.overwriteExisting ? ["--overwrite-existing"] : []),
+        ],
+        {
+          timeout: RIG_JOB_TIMEOUT_MS,
+          windowsHide: true,
+          maxBuffer: 20 * 1024 * 1024,
+        },
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        provider: "blender",
+        inputUrl: args.modelUrl,
         outputPath,
-        "--report",
-        reportPath,
-        "--name",
-        args.name ?? "OpenReelHumanoid",
-        ...(args.heightMeters ? ["--height-meters", String(args.heightMeters)] : []),
-        ...(args.overwriteExisting ? ["--overwrite-existing"] : []),
-      ],
-      {
-        timeout: RIG_JOB_TIMEOUT_MS,
-        windowsHide: true,
-        maxBuffer: 20 * 1024 * 1024,
-      },
-    );
-  } catch (error) {
+        outputUrl: pathToFileURL(outputPath).href,
+        createdArmature: false,
+        preservedExistingArmature: false,
+        skinnedMeshCount: 0,
+        meshCount: 0,
+        boneCount: 0,
+        warnings: [
+          {
+            code: "BLENDER_JOB_FAILED",
+            severity: "error",
+            message: error instanceof Error ? error.message : "Blender rigging job failed.",
+          },
+        ],
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+
+    const rawReport = JSON.parse(await readFile(reportPath, "utf8")) as RigHumanoidModelResult;
     return {
-      ok: false,
-      provider: "blender",
+      ...rawReport,
       inputUrl: args.modelUrl,
       outputPath,
       outputUrl: pathToFileURL(outputPath).href,
-      createdArmature: false,
-      preservedExistingArmature: false,
-      skinnedMeshCount: 0,
-      meshCount: 0,
-      boneCount: 0,
-      warnings: [
-        {
-          code: "BLENDER_JOB_FAILED",
-          severity: "error",
-          message: error instanceof Error ? error.message : "Blender rigging job failed.",
-        },
-      ],
-      error: error instanceof Error ? error.message : String(error),
     };
+  } finally {
+    await removeWorkDir(workDir, outputPath);
   }
-
-  const rawReport = JSON.parse(await readFile(reportPath, "utf8")) as RigHumanoidModelResult;
-  return {
-    ...rawReport,
-    inputUrl: args.modelUrl,
-    outputPath,
-    outputUrl: pathToFileURL(outputPath).href,
-  };
 }

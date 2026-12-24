@@ -5,6 +5,8 @@ import { APP_INDEX } from "./protocol";
 import { installNavigationGuard } from "./nav-guard";
 import { LinkedCompHub, type HubPeer } from "./linked-comp-hub";
 import { nativeT } from "./language-state";
+import { PRIVACY_RENDERER_ARG } from "../shared/privacy";
+import { isPrivacyMode } from "./privacy-mode";
 
 /**
  * Linked composition windows. The editor window (which owns the project) opens one
@@ -39,6 +41,8 @@ function createCompositionWindow(compositionId: string): BrowserWindow {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // The renderer reads this flag to enable its own privacy gates.
+      additionalArguments: isPrivacyMode() ? [PRIVACY_RENDERER_ARG] : [],
     },
   });
   installNavigationGuard(win, APP_INDEX);

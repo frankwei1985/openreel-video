@@ -6,6 +6,7 @@ import { useProjectStore } from "../../stores/project-store";
 import { formatFrameTimecode } from "../../utils/frame-timecode";
 import { listVersions, onVersionsChanged } from "../../services/project-versions";
 import { deleteVersion, restoreVersion, restoreVersionAsCopy, saveNamedVersion } from "../../services/version-commands";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { useT } from "@openreel/i18n/react";
 
 const formatBytes = (bytes: number): string => {
@@ -56,6 +57,9 @@ export function VersionsPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Privacy mode: no version is ever written (project-versions refuses both backends), so a
+  // "saved" version could never be listed or restored. Say so instead of reporting success.
+  const privacy = isPrivacyMode();
 
   const refresh = useCallback(async () => {
     try {
@@ -82,6 +86,7 @@ export function VersionsPanel() {
 
   const save = () =>
     run(async () => {
+      if (privacy) return;
       if (await saveNamedVersion(name)) setName("");
     });
 
@@ -105,6 +110,7 @@ export function VersionsPanel() {
             placeholder={t("Version name")}
             data-testid="version-name-input"
             value={name}
+            disabled={privacy}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
               event.stopPropagation();
@@ -112,17 +118,28 @@ export function VersionsPanel() {
             }}
             className="h-7 flex-1 text-[12px]"
           />
-          <Button size="sm" className="h-7 gap-1 px-2.5 text-[12px]" data-testid="version-save" disabled={busy} onClick={() => void save()}>
+          <Button size="sm" className="h-7 gap-1 px-2.5 text-[12px]" data-testid="version-save" disabled={busy || privacy} onClick={() => void save()}>
             <Save size={12} aria-hidden />
             {t("Save version")}
           </Button>
         </div>
+        {privacy && (
+          <p className="text-[11px] text-fg-muted" data-testid="versions-privacy-note">
+            {t("Version history is not saved in privacy mode.")}
+          </p>
+        )}
       </header>
 
       <div className="min-h-0 flex-1 overflow-auto">
         {versions.length === 0 ? (
           <p className="px-4 py-8 text-center text-[12px] text-fg-muted" data-testid="versions-empty">
-            {t("No versions yet. Save one before a risky edit; automatic versions appear every")} {minutes} {t("minutes while you work.")}
+            {privacy ? (
+              t("Version history is not saved in privacy mode.")
+            ) : (
+              <>
+                {t("No versions yet. Save one before a risky edit; automatic versions appear every")} {minutes} {t("minutes while you work.")}
+              </>
+            )}
           </p>
         ) : (
           <ul aria-label={t("Version list")}>

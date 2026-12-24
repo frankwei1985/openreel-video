@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { uniqueCopyName } from "../../../../../packages/core/src/media/desktop-ingest";
 import type { IngestChecksumAlgorithm } from "../../../../../packages/core/src/types/project";
+import { assertPrivacyWritable } from "./folders";
 import { XxHash64 } from "./xxhash64";
 
 /** A running digest for one of the checksum algorithms the copy dialog offers. */
@@ -65,6 +66,8 @@ export async function copyIntoFolder(args: {
   const algorithm = args.algorithm ?? "sha256";
   const src = path.resolve(srcPath);
   const dir = path.resolve(destDir);
+  // Privacy mode: a copy may only be written inside the temporary privacy root.
+  assertPrivacyWritable(dir, "a media copy");
   const stat = await fs.stat(src);
   if (!stat.isFile()) throw new Error("Only files can be copied into the project.");
 

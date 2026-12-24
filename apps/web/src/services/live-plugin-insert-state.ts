@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { activePluginRackTargets, rackIsLive, type Project } from "@openreel/core";
+import { isPrivacyMode } from "./privacy-mode";
+import { safeGetItem, safeSetItem } from "./safe-storage";
 
 /**
  * The small, always-loaded side of live plugin inserts: the status the panels show, and the lazy door to the real thing.
@@ -22,6 +24,9 @@ export interface LiveInsertStatus {
 export const useLiveInsertState = create<{ readonly targets: Readonly<Record<string, LiveInsertStatus>> }>(() => ({ targets: {} }));
 
 export const LIVE_BLOCK_STORAGE_KEY = "openreel-live-insert-block-frames";
+
+/** This session's block size while privacy mode refuses the write, so reopening keeps the chosen size. */
+let sessionBlockFrames: string | null = null;
 
 export const liveInsertsSupported = (): boolean => typeof window !== "undefined" && typeof window.openreel?.plughost?.liveOpen === "function";
 
@@ -63,7 +68,7 @@ export function reopenLiveInserts(): void {
 
 export function readLiveBlockFrames(): 128 | 256 | 512 {
   try {
-    const value = Number(window.localStorage.getItem(LIVE_BLOCK_STORAGE_KEY));
+    const value = Number(isPrivacyMode() ? sessionBlockFrames : safeGetItem(LIVE_BLOCK_STORAGE_KEY));
     if (value === 128 || value === 512) return value;
   } catch {
     /* storage unavailable */
@@ -72,8 +77,9 @@ export function readLiveBlockFrames(): 128 | 256 | 512 {
 }
 
 export function writeLiveBlockFrames(frames: 128 | 256 | 512): void {
+  sessionBlockFrames = String(frames);
   try {
-    window.localStorage.setItem(LIVE_BLOCK_STORAGE_KEY, String(frames));
+    safeSetItem(LIVE_BLOCK_STORAGE_KEY, String(frames));
   } catch {
     /* storage unavailable */
   }

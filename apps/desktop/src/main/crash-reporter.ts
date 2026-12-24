@@ -1,5 +1,6 @@
 import { app } from "electron";
 import os from "node:os";
+import { isPrivacyMode } from "./privacy-mode";
 
 const CRASH_ENDPOINT =
   process.env.OPENREEL_CRASH_ENDPOINT ?? "https://api.openreel.video/crash";
@@ -43,6 +44,9 @@ function describeError(value: unknown): { message: string; stack?: string } {
 }
 
 async function send(report: CrashReportInput): Promise<void> {
+  // Privacy mode: message, stack and context can carry user paths and file names, so nothing
+  // leaves this machine — whichever path calls in (main faults, renderer forwards, MCP startup).
+  if (isPrivacyMode()) return;
   try {
     const payload = {
       ...report,
@@ -77,6 +81,8 @@ export function reportError(report: CrashReportInput): void {
 }
 
 export function initCrashReporter(): void {
+  // Privacy mode: not even the listeners are registered, so no fault can turn into a report.
+  if (isPrivacyMode()) return;
   process.on("uncaughtException", (error) => {
     console.error("[main] uncaughtException:", error);
     reportError({ type: "uncaughtException", source: "main", ...describeError(error) });

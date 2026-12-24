@@ -12,6 +12,7 @@ import {
   type WatchItem,
 } from "../../shared/watch-folders";
 import { MEDIA_EXTENSIONS } from "../mcp/path-guard";
+import { isPrivacyMode, privacyPath } from "../privacy-mode";
 import { FolderScanner, DEFAULT_SCANNER_OPTIONS, nodeScannerFs, type ScanFile, type ScannerFs, type ScannerOptions } from "./folder-scanner";
 import { fingerprintFile, type Ledger } from "./ledger";
 import { canonicalPath, samePath } from "./paths";
@@ -224,6 +225,8 @@ export class WatchFolderManager {
     if (!item || !folder || item.state !== "failed") return;
     let source = item.path;
     if (!fs.existsSync(source)) {
+      // Privacy mode never moves a source aside, so there is nothing to move back.
+      if (isPrivacyMode()) return;
       const failedCopy = path.join(folder.path, FAILED_DIR, path.basename(item.path));
       if (!fs.existsSync(failedCopy)) return;
       const back = uniquePath(folder.path, path.basename(item.path, path.extname(item.path)), extensionOf(item.path));
@@ -481,7 +484,7 @@ export class WatchFolderManager {
   }
 
   private async runJob(folder: WatchFolderConfig, job: Job): Promise<void> {
-    const context: FolderContext = { folder, file: job.file, signal: job.controller.signal };
+    const context: FolderContext = { folder: this.folderForJob(folder), file: job.file, signal: job.controller.signal };
     if (folder.kind === "ingest") {
       const result = await this.deps.handlers.ingest(context);
       if (job.controller.signal.aborted) return this.finish(job.item, "cancelled", {});
@@ -514,8 +517,20 @@ export class WatchFolderManager {
     }
   }
 
+  /**
+   * The folder as the handlers see it. Privacy mode: rendered files never go to the output folder the user
+   * picked; they land in the temporary privacy root, which is deleted when the app quits.
+   */
+  private folderForJob(folder: WatchFolderConfig): WatchFolderConfig {
+    if (folder.kind !== "export") return folder;
+    const outputDir = privacyPath("watch-output", folder.id);
+    return outputDir ? { ...folder, outputDir } : folder;
+  }
+
   /** Moves a processed export source into `<watch>/done` or `<watch>/failed` (never overwrites). */
   private async moveAside(folder: WatchFolderConfig, file: string, sub: typeof DONE_DIR | typeof FAILED_DIR, errorText?: string): Promise<void> {
+    // Privacy mode: the user's source files are never renamed and no `.error.txt` is written next to them.
+    if (isPrivacyMode()) return;
     try {
       const dir = path.join(folder.path, sub);
       await fs.promises.mkdir(dir, { recursive: true });

@@ -33,6 +33,7 @@ import {
 import { TEMPLATE_CATEGORIES, type TemplateCategory } from "@openreel/core";
 import { useProjectStore } from "../../stores/project-store";
 import { saveProjectTemplate } from "../../services/project-templates";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { useT } from "@openreel/i18n/react";
 
 interface SaveTemplateDialogProps {
@@ -50,6 +51,7 @@ export function SaveTemplateDialog({
   onClose,
 }: SaveTemplateDialogProps) {
   const t = useT();
+  const privacy = isPrivacyMode();
   const owner = useProjectStore(
     useShallow((state) => ({
       projectId: state.project.id,
@@ -62,7 +64,9 @@ export function SaveTemplateDialog({
   const [category, setCategory] = useState<TemplateCategory>("custom");
   const [tags, setTags] = useState("");
   const [author, setAuthor] = useState("");
-  const [location, setLocation] = useState<"local" | "cloud">("cloud");
+  const [location, setLocation] = useState<"local" | "cloud">(
+    privacy ? "local" : "cloud",
+  );
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -355,6 +359,7 @@ export function SaveTemplateDialog({
                             id={`${id}-${value}`}
                             value={value}
                             aria-label={title}
+                            disabled={value === "cloud" && privacy}
                             className="sr-only"
                           />
                           <Icon size={16} aria-hidden />
@@ -368,6 +373,11 @@ export function SaveTemplateDialog({
                       ? t("Saves your edits to cloud. Original media must be relinked on another device.")
                       : t("Saved on this device with the original media.")}
                   </p>
+                  {privacy && (
+                    <p className="text-[10px] text-fg-2" data-testid="template-cloud-privacy">
+                      {t("Publishing templates to the cloud is unavailable in privacy mode.")}
+                    </p>
+                  )}
                 </div>
               </fieldset>
             </div>

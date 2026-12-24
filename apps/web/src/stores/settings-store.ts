@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { subscribeWithSelector, persist } from "zustand/middleware";
+import { createJSONStorage, subscribeWithSelector, persist } from "zustand/middleware";
 import { onSessionLock } from "../services/secure-storage";
+import { safeLocalStorage } from "../services/safe-storage";
 
 interface ServiceConfig {
   readonly id: string;
@@ -51,7 +52,7 @@ export type TtsProvider = "elevenlabs";
 export type LlmProvider = "openai-compatible" | "anthropic-compatible";
 export type AggregatorProvider = "kie-ai" | "freepik";
 import type { ChannelPreset } from "@openreel/core";
-export type SettingsTab = "general" | "ai-editor" | "api-keys" | "mcp" | "watch-folders" | "render-cache";
+export type SettingsTab = "general" | "ai-editor" | "api-keys" | "mcp" | "watch-folders" | "render-cache" | "privacy";
 
 function isLlmProvider(value: unknown): value is LlmProvider {
   return value === "openai-compatible" || value === "anthropic-compatible";
@@ -255,6 +256,7 @@ export const useSettingsStore = create<SettingsState>()(
       }),
       {
         name: "openreel-settings",
+        storage: createJSONStorage(() => safeLocalStorage),
         version: 7,
         migrate: (persisted, version) => {
           const next = (persisted ?? {}) as Record<string, unknown>;

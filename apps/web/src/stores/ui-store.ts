@@ -1,7 +1,8 @@
 import { create } from "zustand";
-import { subscribeWithSelector, persist } from "zustand/middleware";
+import { createJSONStorage, subscribeWithSelector, persist } from "zustand/middleware";
 import type { PreviewQuality } from "../components/editor/preview/preview-resolution";
 import { MOTION_CREATOR_ENABLED } from "../config/features";
+import { safeLocalStorage } from "../services/safe-storage";
 import { useEditPointStore } from "./edit-point-store";
 
 type PanelId =
@@ -641,6 +642,7 @@ export const useUIStore = create<UIState>()(
       }),
       {
         name: "openreel-ui-preferences",
+        storage: createJSONStorage(() => safeLocalStorage),
         version: 3,
         migrate: (persisted: unknown, version: number) => {
           const state = persisted as Record<string, unknown>;

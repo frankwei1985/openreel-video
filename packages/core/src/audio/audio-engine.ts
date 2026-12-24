@@ -1,4 +1,5 @@
 import type { Timeline, Track, Clip, Effect } from "../types/timeline";
+import { createMediaSource } from "../media/media-source";
 import { hasAnySoloedTrack, isTrackAudible } from "./track-audibility";
 import type { AudioEffectParams } from "../types/effects";
 import type { MediaItem, Project } from "../types/project";
@@ -103,11 +104,11 @@ export class SegmentedAudioDecoder {
     if (this.initialized) return true;
 
     try {
-      const { Input, ALL_FORMATS, BlobSource, AudioBufferSink } =
+      const { Input, ALL_FORMATS, AudioBufferSink } =
         await import("mediabunny");
 
       this.input = new Input({
-        source: new BlobSource(this.file),
+        source: createMediaSource(this.file),
         formats: ALL_FORMATS,
       }) as unknown as MediaBunnyAudioInput;
 

@@ -10,6 +10,7 @@ import { useProjectStore } from "../../stores/project-store";
 import { useSettingsStore } from "../../stores/settings-store";
 import { useUIStore } from "../../stores/ui-store";
 import { getMediaBridge, initializeMediaBridge } from "../../bridges/media-bridge";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
 
 function cloneEditSnapshot(snapshot: EditSnapshot): EditSnapshot {
   return { ...JSON.parse(JSON.stringify({ ...snapshot, mediaLibrary: undefined })), mediaLibrary: { items: snapshot.mediaLibrary.items.map((m) => ({ ...m })) } } as EditSnapshot;
@@ -36,8 +37,10 @@ export class EditingSession implements EditingHost {
   requireOpenProject(): void { if (!useProjectStore.getState().hasOpenProject) throw new Error("Open a project first"); }
   async inspectFrames(request: import("@openreel/agent/visual-tools").FrameRequest) {
     const { inspectFrames } = await import("./frame-inspection");
+    const privacy = isPrivacyMode();
     const allowImages = useSettingsStore.getState().agentFrameImages !== false;
-    return inspectFrames(this.getProject(), allowImages ? request : { ...request, includeImage: false }, this.signal);
+    if (privacy && allowImages && request.includeImage !== false) recordBlockedWrite("ai-frames");
+    return inspectFrames(this.getProject(), allowImages && !privacy ? request : { ...request, includeImage: false }, this.signal);
   }
 
   getProject(): Project { this.requireOpenProject(); return this.draft; }

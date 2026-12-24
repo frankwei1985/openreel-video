@@ -1,4 +1,5 @@
 import type { ExportPreset, AudioExportSettings } from "@openreel/core";
+import { safeGetItem, safeSetItem } from "./safe-storage";
 
 export interface PlatformExportPreset extends ExportPreset {
   platform: string;
@@ -914,7 +915,7 @@ export class ExportPresetsManager {
 
   private loadCustomPresets(): void {
     try {
-      const stored = localStorage.getItem(CUSTOM_PRESETS_KEY);
+      const stored = safeGetItem(CUSTOM_PRESETS_KEY);
       if (stored) {
         const parsed: unknown = JSON.parse(stored);
         if (Array.isArray(parsed)) {
@@ -935,7 +936,7 @@ export class ExportPresetsManager {
 
   private saveCustomPresets(): void {
     try {
-      localStorage.setItem(
+      safeSetItem(
         CUSTOM_PRESETS_KEY,
         JSON.stringify(this.customPresets),
       );

@@ -3,6 +3,7 @@ import {
   AI_PROVIDER_DEFAULTS as DEFAULTS,
   type AIProviderKind,
 } from "../services/ai-models";
+import { safeGetItem, safeRemoveItem, safeSetItem } from "../services/safe-storage";
 
 export type AIProvider = AIProviderKind;
 export const AI_PROVIDER_DEFAULTS = DEFAULTS;
@@ -60,7 +61,7 @@ interface StoredConnection extends Partial<AIConnectionFields> {
 
 function readStored(): StoredConnection | null {
   try {
-    const raw = localStorage.getItem(AI_CONNECTION_STORAGE_KEY);
+    const raw = safeGetItem(AI_CONNECTION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const provider = parsed.provider;
@@ -83,7 +84,7 @@ function writeStored(
 ): void {
   try {
     // Deliberately no key here: only the keychain may hold it.
-    localStorage.setItem(
+    safeSetItem(
       AI_CONNECTION_STORAGE_KEY,
       JSON.stringify({ provider: fields.provider, baseUrl: fields.baseUrl, model: fields.model, keyFor }),
     );
@@ -94,7 +95,7 @@ function writeStored(
 
 function clearStored(): void {
   try {
-    localStorage.removeItem(AI_CONNECTION_STORAGE_KEY);
+    safeRemoveItem(AI_CONNECTION_STORAGE_KEY);
   } catch {
     // ignore
   }

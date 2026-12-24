@@ -5,10 +5,23 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { withNativeDialog } from "../native-dialog-state";
+import { isPrivacyMode } from "../privacy-mode";
+import { redirectWritePathForPrivacy } from "../privacy-ipc-policy";
 import { newTempPathReady, releaseTemp } from "../temp-dir";
 
 /** Suffix of an in-progress write. A crash leaves `<name>.part` beside the target, never a truncated target. */
 export const PART_SUFFIX = ".part";
+
+/**
+ * Where a write really goes. Outside privacy mode this is the caller's path; inside it the target is
+ * redirected into the privacy root, whose folder is created on demand. The redirection happens before
+ * the handle is opened, so the handle, its `.part` file and the final rename all stay on one path.
+ */
+async function resolveWriteTarget(target: string): Promise<string> {
+  const redirected = redirectWritePathForPrivacy(target);
+  if (redirected !== target) await fs.mkdir(dirname(redirected), { recursive: true });
+  return redirected;
+}
 
 /**
  * Positioned file writes for exports. Bytes go to `<path>.part`; `close` fsyncs and renames it over
@@ -22,8 +35,9 @@ export class FileWriterRegistry {
 
   async open(path: string): Promise<string> {
     const id = randomUUID();
-    this.handles.set(id, await fs.open(path + PART_SUFFIX, "w"));
-    this.paths.set(id, path);
+    const target = await resolveWriteTarget(path);
+    this.handles.set(id, await fs.open(target + PART_SUFFIX, "w"));
+    this.paths.set(id, target);
     return id;
   }
 
@@ -136,10 +150,10 @@ export async function readFileBytes(args: { path: string }): Promise<ArrayBuffer
 export async function writeTextFile(args: { path: string; data: string }): Promise<void> {
   // Write through symlinks (rename would otherwise replace the link with a file)
   // and keep the existing permissions; a new file gets the default mode.
-  let dest = args.path;
+  let dest = await resolveWriteTarget(args.path);
   let mode: number | undefined;
   try {
-    dest = await fs.realpath(args.path);
+    dest = await fs.realpath(dest);
     mode = (await fs.stat(dest)).mode & 0o7777;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
@@ -194,6 +208,11 @@ export async function revealInFolder(args: { path: string }): Promise<void> {
 
 export async function tempFilePath(args: { ext: string; persist?: boolean }): Promise<string> {
   if (args.persist) {
+    if (isPrivacyMode()) {
+      // Privacy mode: the artifact must not outlive the session, so it goes to the tracked temp dir
+      // inside the privacy root (deleted with the sandbox on quit) instead of the user's temp folder.
+      return newTempPathReady("openreel-export", args.ext);
+    }
     // Handed to external clients (MCP export artifacts) that may read it after
     // a restart, so keep it out of the tracked dir that is wiped on quit.
     const safeExt = args.ext.replace(/[^a-zA-Z0-9]/g, "") || "bin";

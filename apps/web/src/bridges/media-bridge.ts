@@ -11,6 +11,7 @@ import { loadEngineModules } from "../services/lazy-engines";
 import { toast } from "../stores/notification-store";
 import { thumbnailSizeFor } from "@openreel/core/media/interpretation";
 import { translateNow } from "@openreel/i18n/translate";
+import { isPrivacyMode, recordBlockedWrite } from "../services/privacy-mode";
 // Matches core's CODEC_UNSUPPORTED_WARNING (a value import would pull the core bundle into the initial chunk).
 const CODEC_UNSUPPORTED_PREFIX = "This browser cannot decode this video's codec";
 // Matches core's PRO_MEDIA_PROXY_PREFIX (pro media converted to a browser proxy).
@@ -398,10 +399,12 @@ export class MediaBridge {
     }
 
     try {
+      const privacy = isPrivacyMode();
+      if (privacy) recordBlockedWrite("waveform-cache");
       const waveformData = await this.waveformGenerator.generateWaveform(
         file,
         mediaId,
-        { samplesPerSecond, enableCaching: true, ...options },
+        { samplesPerSecond, enableCaching: !privacy, ...options },
       );
 
       // Validate waveform data

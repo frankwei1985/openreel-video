@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 import type { ChatMessage, TokenUsage } from "./chat-store";
 
 interface SavedChatConversation {
@@ -96,6 +97,7 @@ export const useChatHistoryStore = create<ChatHistoryState>()(
     {
       name: "openreel-ai-chat-history",
       version: 1,
+      storage: createJSONStorage(() => safeLocalStorage),
     },
   ),
 );

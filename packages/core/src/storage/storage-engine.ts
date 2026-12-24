@@ -14,6 +14,7 @@ import {
   type StorageError,
   type StorageErrorCode,
 } from "./types";
+import { isPersistenceDisabled, reportBlockedWrite } from "./persistence-gate";
 
 function createStorageError(
   code: StorageErrorCode,
@@ -187,6 +188,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveProject(project: Project): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     try {
       const serialized = serializeProject(project);
       const record: ProjectRecord = {
@@ -212,6 +217,7 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async loadProject(id: string): Promise<Project | null> {
+    if (isPersistenceDisabled()) return null;
     try {
       const record = await this.transaction<ProjectRecord | undefined>(
         STORES.PROJECTS,
@@ -236,6 +242,7 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async listProjects(): Promise<ProjectSummary[]> {
+    if (isPersistenceDisabled()) return [];
     const records = await this.transactionGetAll<ProjectRecord>(
       STORES.PROJECTS,
     );
@@ -251,6 +258,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async deleteProject(id: string): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     const db = await this.getDb();
 
     const mediaRecords = await this.getMediaByProject(id);
@@ -275,12 +286,17 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveMedia(media: MediaRecord): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.transaction(STORES.MEDIA, "readwrite", (stores) =>
       stores[STORES.MEDIA].put(media),
     );
   }
 
   async loadMedia(id: string): Promise<MediaRecord | null> {
+    if (isPersistenceDisabled()) return null;
     const record = await this.transaction<MediaRecord | undefined>(
       STORES.MEDIA,
       "readonly",
@@ -290,6 +306,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async deleteMedia(id: string): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.deleteWaveform(id);
 
     await this.transaction(STORES.MEDIA, "readwrite", (stores) =>
@@ -298,6 +318,7 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async getMediaByProject(projectId: string): Promise<MediaRecord[]> {
+    if (isPersistenceDisabled()) return [];
     return this.transactionGetAll<MediaRecord>(
       STORES.MEDIA,
       "projectId",
@@ -306,12 +327,17 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveCache(record: CacheRecord): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.transaction(STORES.CACHE, "readwrite", (stores) =>
       stores[STORES.CACHE].put(record),
     );
   }
 
   async loadCache(key: string): Promise<CacheRecord | null> {
+    if (isPersistenceDisabled()) return null;
     const record = await this.transaction<CacheRecord | undefined>(
       STORES.CACHE,
       "readonly",
@@ -331,12 +357,20 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async deleteCache(key: string): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.transaction(STORES.CACHE, "readwrite", (stores) =>
       stores[STORES.CACHE].delete(key),
     );
   }
 
   async clearCache(): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORES.CACHE, "readwrite");
@@ -355,12 +389,17 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveWaveform(record: WaveformRecord): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.transaction(STORES.WAVEFORMS, "readwrite", (stores) =>
       stores[STORES.WAVEFORMS].put(record),
     );
   }
 
   async loadWaveform(mediaId: string): Promise<WaveformRecord | null> {
+    if (isPersistenceDisabled()) return null;
     const record = await this.transaction<WaveformRecord | undefined>(
       STORES.WAVEFORMS,
       "readonly",
@@ -370,12 +409,19 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async deleteWaveform(mediaId: string): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     await this.transaction(STORES.WAVEFORMS, "readwrite", (stores) =>
       stores[STORES.WAVEFORMS].delete(mediaId),
     );
   }
 
   async getStorageUsage(): Promise<StorageUsage> {
+    if (isPersistenceDisabled()) {
+      return { used: 0, quota: 0, projects: 0, mediaItems: 0 };
+    }
     const db = await this.getDb();
 
     const projectCount = await new Promise<number>((resolve, reject) => {
@@ -414,6 +460,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveFileHandle(name: string, size: number, handle: FileSystemFileHandle): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORES.FILE_HANDLES, "readwrite");
@@ -425,6 +475,7 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async loadFileHandle(name: string, size: number): Promise<FileSystemFileHandle | null> {
+    if (isPersistenceDisabled()) return null;
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORES.FILE_HANDLES, "readonly");
@@ -436,6 +487,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async saveDirectoryHandle(projectId: string, handle: FileSystemDirectoryHandle): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORES.DIR_HANDLES, "readwrite");
@@ -447,6 +502,7 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async loadDirectoryHandle(projectId: string): Promise<{ handle: FileSystemDirectoryHandle; folderName: string } | null> {
+    if (isPersistenceDisabled()) return null;
     const db = await this.getDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORES.DIR_HANDLES, "readonly");
@@ -461,6 +517,10 @@ export class StorageEngine implements IStorageEngine {
   }
 
   async clearAllData(): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-storage");
+      return;
+    }
     const db = await this.getDb();
     const storeNames = [
       STORES.PROJECTS,

@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { isPrivacyMode, recordBlockedWrite } from "../services/privacy-mode";
 
 type EventProperties = Record<string, string | number | boolean | null>;
 
@@ -7,6 +8,11 @@ const analyticsHost = import.meta.env.VITE_PUBLIC_POSTHOG_HOST;
 let analyticsClientPromise: Promise<typeof import("posthog-js").default | null> | null = null;
 
 function getAnalyticsClient(): Promise<typeof import("posthog-js").default | null> {
+  // Privacy mode: nothing about this session may be reported, so PostHog is never loaded or inited.
+  if (isPrivacyMode()) {
+    recordBlockedWrite("analytics");
+    return Promise.resolve(null);
+  }
   if (!analyticsKey || !analyticsHost) return Promise.resolve(null);
   if (!analyticsClientPromise) {
     analyticsClientPromise = import("posthog-js").then(({ default: client }) => {
@@ -36,7 +42,7 @@ export function useAnalytics() {
     [],
   );
 
-  return { track, identify, isEnabled: Boolean(analyticsKey && analyticsHost) };
+  return { track, identify, isEnabled: Boolean(analyticsKey && analyticsHost) && !isPrivacyMode() };
 }
 
 export const AnalyticsEvents = {

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isPrivacyMode } from "../privacy-mode";
 import {
   applyXmpFields,
   parseXmp,
@@ -65,6 +66,8 @@ export async function readXmpOfFile(mediaPath: string): Promise<XmpReadResult | 
  * app does not edit. The write goes through a temp file and a rename, so a crash leaves the old sidecar.
  */
 export async function writeSidecarFor(mediaPath: string, fields: XmpFields): Promise<string> {
+  // Privacy mode: a sidecar would be written into the user's media folder, which is refused.
+  if (isPrivacyMode()) throw new Error("Privacy mode is on: sidecar .xmp files are not written next to your media.");
   const stat = await fs.stat(mediaPath).catch(() => null);
   if (!stat?.isFile()) throw new Error("The media file is not on disk, so there is nowhere to put the sidecar.");
   const sidecarPath = sidecarPathFor(mediaPath);

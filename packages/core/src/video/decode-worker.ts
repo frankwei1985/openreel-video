@@ -76,10 +76,13 @@ async function getOrCreateResources(
     if (!mediabunny) {
       return null;
     }
-    const { Input, ALL_FORMATS, BlobSource, CanvasSink } = mediabunny;
+    const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
+    // Loaded on demand like mediabunny itself: this module is re-exported from the package barrel, so a
+    // static import here would pull the whole library into every chunk that touches @openreel/core.
+    const { createMediaSource } = await import("../media/media-source");
 
     const input = new Input({
-      source: new BlobSource(blob),
+      source: createMediaSource(blob),
       formats: ALL_FORMATS,
     }) as unknown;
 
@@ -238,10 +241,18 @@ async function getOrCreateResources(clipId, blob, width, height) {
  }
 
  try {
- const { Input, ALL_FORMATS, BlobSource, CanvasSink } = mediabunnyModule;
+ const { Input, ALL_FORMATS, BlobSource, UrlSource, CanvasSink } = mediabunnyModule;
+
+ // Same factory as packages/core/src/media/media-source.ts, inlined: a blob worker cannot resolve it.
+ function createMediaSource(source) {
+ if (source && source.kind === "remote") {
+ return new UrlSource(source.url, { requestInit: { cache: "no-store" } });
+ }
+ return new BlobSource(source);
+ }
 
  const input = new Input({
- source: new BlobSource(blob),
+ source: createMediaSource(blob),
  formats: ALL_FORMATS,
  });
 

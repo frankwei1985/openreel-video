@@ -1,5 +1,6 @@
 import type { Project } from "@openreel/core";
 import { getProjectPreview, type ProjectPreview } from "./project-preview-cache";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 interface AutoSaveConfig {
   interval: number;
@@ -99,6 +100,11 @@ export class AutoSaveManager {
   }
 
   async initialize(): Promise<void> {
+    if (isPrivacyMode()) {
+      // Privacy mode: never open `openreel-autosave`, so the database file is not created.
+      recordBlockedWrite("auto-save");
+      return;
+    }
     if (this.db) return;
     if (this.initializationPromise) return this.initializationPromise;
 
@@ -176,6 +182,11 @@ export class AutoSaveManager {
 
   start(getProject: () => Project): void {
     this.stop();
+    if (isPrivacyMode()) {
+      // Privacy mode: no periodic saves and no pagehide / visibilitychange flush.
+      recordBlockedWrite("auto-save");
+      return;
+    }
     this.getProject = getProject;
     this.pendingProject = getProject();
 
@@ -214,6 +225,10 @@ export class AutoSaveManager {
   }
 
   markDirty(project?: Project): void {
+    if (isPrivacyMode()) {
+      recordBlockedWrite("auto-save");
+      return;
+    }
     // Capture the state that caused this dirty notification. The debounce can
     // fire well before the periodic refresh in start(), so relying on the
     // previous pendingProject would save an older snapshot.
@@ -370,6 +385,9 @@ export class AutoSaveManager {
   }
 
   async checkForRecovery(projectId?: string): Promise<AutoSaveMetadata[]> {
+    if (isPrivacyMode()) {
+      return [];
+    }
     if (!this.db) {
       await this.initialize();
     }
@@ -406,6 +424,9 @@ export class AutoSaveManager {
   }
 
   async recover(saveId: string): Promise<Project | null> {
+    if (isPrivacyMode()) {
+      return null;
+    }
     if (!this.db) {
       await this.initialize();
     }
@@ -518,6 +539,10 @@ export class AutoSaveManager {
   }
 
   async forceSave(project: Project): Promise<void> {
+    if (isPrivacyMode()) {
+      recordBlockedWrite("auto-save");
+      return;
+    }
     this.pendingProject = project;
     this.isDirty = true;
     this.dirtyRevision += 1;

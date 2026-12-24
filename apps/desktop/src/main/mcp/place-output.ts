@@ -3,11 +3,43 @@ import { createReadStream, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { McpFilesPlaceOutputArgs, McpFilesPlaceOutputResult } from "../../shared/onboarding";
+import { argvHasPrivacy, envHasPrivacy } from "../../shared/privacy";
+import { appTempDir } from "../temp-dir";
 import { resolveMcpPaths } from "./path-guard";
 import { getEffectiveRoots } from "./policy";
 
 /** Prefix of the files `fs.tempFilePath(ext, true)` hands out for exports. */
 export const EXPORT_TEMP_PREFIX = "openreel-export-";
+
+/**
+ * Privacy mode keeps persisted exports in the app's tracked temp dir (inside the privacy root) instead
+ * of the OS temp dir. Read from the shared launch flags so this module stays importable without Electron.
+ */
+function privacyMode(): boolean {
+  return argvHasPrivacy(process.argv) || envHasPrivacy(process.env);
+}
+
+/** True when `source` is one of our own persisted exports sitting directly in an accepted temp dir. */
+async function isOwnTempExport(source: string, tempRoot: string): Promise<boolean> {
+  if (!path.basename(source).startsWith(EXPORT_TEMP_PREFIX)) return false;
+  const dir = path.dirname(source);
+  const roots = [tempRoot];
+  if (privacyMode()) {
+    try {
+      roots.push(appTempDir());
+    } catch {
+      // The app temp dir cannot be resolved: only the given temp root is accepted.
+    }
+  }
+  for (const root of roots) {
+    try {
+      if (dir === (await fs.realpath(root))) return true;
+    } catch {
+      // The root does not exist (yet): nothing to accept from it.
+    }
+  }
+  return false;
+}
 
 async function sha256Of(file: string): Promise<string> {
   const hash = createHash("sha256");
@@ -33,8 +65,7 @@ export async function placeOutput(
   let source: string;
   try {
     source = await fs.realpath(args.from);
-    const tempReal = await fs.realpath(tempRoot);
-    if (path.dirname(source) !== tempReal || !path.basename(source).startsWith(EXPORT_TEMP_PREFIX)) {
+    if (!(await isOwnTempExport(source, tempRoot))) {
       return { ok: false, code: "INVALID_PARAMS", message: "The source is not an OpenReel export file." };
     }
     if (!(await fs.stat(source)).isFile()) {

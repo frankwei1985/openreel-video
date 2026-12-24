@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
 import { TOUR_STEPS, ONBOARDING_KEY } from "./tour-steps";
+import { safeGetItem, safeSetItem } from "../../../services/safe-storage";
 
 interface TourState {
   isActive: boolean;
@@ -33,7 +34,7 @@ function setTourState(updates: Partial<TourState>) {
 
 function readTourCompleted(): boolean {
   try {
-    return localStorage.getItem(ONBOARDING_KEY) !== null;
+    return safeGetItem(ONBOARDING_KEY) !== null;
   } catch {
     // Storage blocked: do not nag, the tour stays reachable from Help.
     return true;
@@ -42,7 +43,7 @@ function readTourCompleted(): boolean {
 
 function writeTourCompleted(): void {
   try {
-    localStorage.setItem(ONBOARDING_KEY, "true");
+    safeSetItem(ONBOARDING_KEY, "true");
   } catch {
     // Storage blocked or full: the tour simply may show again next launch.
   }

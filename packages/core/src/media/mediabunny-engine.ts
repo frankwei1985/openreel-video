@@ -10,6 +10,7 @@ import type {
   FrameCacheEntry,
 } from "./types";
 import { extractAudioWav } from "./extract-audio";
+import { createMediaSource } from "./media-source";
 import {
   claimNativeSource,
   isNativeContainerFile,
@@ -18,6 +19,11 @@ import {
   type ExportFrameDecoderLike,
   type NativeSourceInfo,
 } from "./native-frame-source";
+import {
+  isMediaSourceRef,
+  mediaIdentityOf,
+  type MediaSourceRef,
+} from "../types/media-source";
 
 import type {
   InputVideoTrack,
@@ -147,10 +153,10 @@ export class ExportFrameDecoder {
   async initialize(): Promise<boolean> {
     if (this.initialized) return true;
 
-    const { Input, ALL_FORMATS, BlobSource } = this.mediabunny;
+    const { Input, ALL_FORMATS } = this.mediabunny;
 
     this.input = new Input({
-      source: new BlobSource(this.file),
+      source: createMediaSource(this.file),
       formats: ALL_FORMATS,
     }) as unknown as MediaBunnyInput;
 
@@ -433,12 +439,12 @@ export class MediaBunnyEngine {
     return { peaks, rms, sampleRate: samplesPerSecond, duration: samples.length / sampleRate, samplesPerSecond };
   }
 
-  async createInput(file: File | Blob): Promise<MediaBunnyInput> {
+  async createInput(file: Blob | MediaSourceRef): Promise<MediaBunnyInput> {
     this.ensureInitialized();
-    const { Input, ALL_FORMATS, BlobSource } = this.mediabunny!;
+    const { Input, ALL_FORMATS } = this.mediabunny!;
 
     return new Input({
-      source: new BlobSource(file),
+      source: createMediaSource(file),
       formats: ALL_FORMATS,
     });
   }
@@ -842,12 +848,12 @@ export class MediaBunnyEngine {
   }
 
   async getFrameAtTime(
-    file: File | Blob,
+    file: Blob | MediaSourceRef,
     timestamp: number,
     width?: number,
   ): Promise<VideoFrameResult | null> {
     this.ensureInitialized();
-    const native = await claimNativeSource(file);
+    const native = isMediaSourceRef(file) ? null : await claimNativeSource(file);
     if (native) {
       const nativeFrame = await new NativeCanvasSink(native, { width, quality: "full" }).getCanvas(timestamp);
       return nativeFrame
@@ -861,8 +867,9 @@ export class MediaBunnyEngine {
         : null;
     }
     const { CanvasSink } = this.mediabunny!;
-    const fileName = "name" in file ? file.name : "blob";
-    const cacheKey = `${fileName}-${file.size}-${timestamp}-${width || "auto"}`;
+    const cacheKey = isMediaSourceRef(file)
+      ? `${mediaIdentityOf(file)}-${timestamp}-${width || "auto"}`
+      : `${"name" in file && typeof file.name === "string" ? file.name : "blob"}-${file.size}-${timestamp}-${width || "auto"}`;
     const cached = this.frameCache.get(cacheKey);
     if (cached) {
       cached.lastAccessed = Date.now();
@@ -1039,7 +1046,6 @@ export class MediaBunnyEngine {
       Output,
       Conversion,
       ALL_FORMATS,
-      BlobSource,
       BufferTarget,
       Mp4OutputFormat,
       WebMOutputFormat,
@@ -1054,7 +1060,7 @@ export class MediaBunnyEngine {
     }
 
     const input = new Input({
-      source: new BlobSource(file),
+      source: createMediaSource(file),
       formats: ALL_FORMATS,
     });
     let cancelConversion: (() => void) | undefined;
@@ -1218,7 +1224,6 @@ export class MediaBunnyEngine {
       Output,
       Conversion,
       ALL_FORMATS,
-      BlobSource,
       BufferTarget,
       Mp4OutputFormat,
     } = this.mediabunny!;
@@ -1228,7 +1233,7 @@ export class MediaBunnyEngine {
     }
 
     const input = new Input({
-      source: new BlobSource(file),
+      source: createMediaSource(file),
       formats: ALL_FORMATS,
     });
 

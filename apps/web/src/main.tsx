@@ -1,3 +1,4 @@
+import "./privacy-bootstrap";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -6,6 +7,8 @@ import "./index.css";
 import { AppProviders } from "./components/AppProviders";
 import { registerServiceWorker } from "./services/service-worker";
 import { initCustomFonts } from "./components/editor/inspector/font-options";
+import { isPrivacyMode } from "./services/privacy-mode";
+import { installPrivacyUnloadGuard } from "./services/privacy-unload-guard";
 import { setEncoderBackendFactory } from "@openreel/core/export/encoder-backend";
 import { installRawWorker } from "./services/raw-worker-client";
 import { startRawThumbnailSync } from "./services/raw-thumbnails";
@@ -27,9 +30,17 @@ const blocked = mobile || (!isDesktop && !supportsBrowserEditing());
 if (!blocked) {
   installRawWorker();
   startRawThumbnailSync();
-  void registerServiceWorker();
-  void initCustomFonts();
+  // Privacy mode: no Service Worker (static and navigate caches) and no custom-font bootstrap
+  // (font binaries would go to IndexedDB).
+  if (!isPrivacyMode()) {
+    void registerServiceWorker();
+    void initCustomFonts();
+  }
 }
+
+// Privacy mode: nothing is saved, so closing the tab must warn while the project has content.
+// Installs nothing when privacy mode is off.
+installPrivacyUnloadGuard();
 
 if (!blocked && import.meta.env.VITE_OPENREEL_E2E === "1") {
   void import("./e2e-hook").then(async (module) => {

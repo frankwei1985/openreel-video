@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, InputDisposedError } from "mediabunny";
+import { ALL_FORMATS, EncodedPacketSink, Input, InputDisposedError } from "mediabunny";
+import { createMediaSource } from "./media-source";
 
 // Every BlobSource read worker holds a blob.stream() reader. In Chromium each one pins a 2 MiB
 // /dev/shm data pipe, so readers that are never cancelled pile up until the renderer runs out of
@@ -58,7 +59,7 @@ describe("mediabunny BlobSource reader release", () => {
       cancel() { cancels++; },
     });
 
-    const source = new BlobSource(new Blob([new Uint8Array(256 * 1024)]));
+    const source = createMediaSource(new Blob([new Uint8Array(256 * 1024)]));
     const input = new Input({ source, formats: ALL_FORMATS });
     const track = input.getPrimaryVideoTrack();
     await reading;
@@ -74,7 +75,7 @@ describe("mediabunny BlobSource reader release", () => {
     const blob = new Blob([readFileSync(FIXTURE)], { type: "video/mp4" });
 
     for (let round = 0; round < 3; round++) {
-      const input = new Input({ source: new BlobSource(blob, { maxCacheSize: 0 }), formats: ALL_FORMATS });
+      const input = new Input({ source: createMediaSource(blob, { maxCacheSize: 0 }), formats: ALL_FORMATS });
       try {
         const track = await input.getPrimaryVideoTrack();
         expect(track).toBeTruthy();

@@ -1,4 +1,5 @@
 export * from "./project";
+export * from "./media-source";
 export * from "./timeline";
 export * from "./actions";
 export * from "./effects";

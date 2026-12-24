@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { isPrivacyMode } from "../privacy-mode";
 
 export interface SafeStorageLike {
   isEncryptionAvailable(): boolean;
@@ -6,7 +7,14 @@ export interface SafeStorageLike {
   decryptString(encrypted: Buffer): string;
 }
 
-export class KeyStore {
+/** What the IPC handlers and the cloud fetch use; the file-backed store and the in-memory one share it. */
+export interface KeyStoreLike {
+  set(id: string, value: string): Promise<void>;
+  get(id: string): Promise<string | null>;
+  delete(id: string): Promise<void>;
+}
+
+export class KeyStore implements KeyStoreLike {
   constructor(
     private readonly file: string,
     private readonly safe: SafeStorageLike,
@@ -51,10 +59,31 @@ export class KeyStore {
   }
 }
 
-let singleton: KeyStore | null = null;
+/** Privacy mode: keys live in memory for this session only — no file is written and nothing survives a quit. */
+export class MemoryKeyStore implements KeyStoreLike {
+  private readonly keys = new Map<string, string>();
 
-export function getKeyStore(): KeyStore {
+  async set(id: string, value: string): Promise<void> {
+    this.keys.set(id, value);
+  }
+
+  async get(id: string): Promise<string | null> {
+    return this.keys.get(id) ?? null;
+  }
+
+  async delete(id: string): Promise<void> {
+    this.keys.delete(id);
+  }
+}
+
+let singleton: KeyStoreLike | null = null;
+
+export function getKeyStore(): KeyStoreLike {
   if (!singleton) {
+    if (isPrivacyMode()) {
+      singleton = new MemoryKeyStore();
+      return singleton;
+    }
     // Resolved lazily so this module stays unit-testable without an Electron runtime.
     const { app, safeStorage } = require("electron") as typeof import("electron");
     const nodePath = require("node:path") as typeof import("node:path");

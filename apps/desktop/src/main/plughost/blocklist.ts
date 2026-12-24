@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isPrivacyMode } from "../privacy-mode";
 
 /**
  * Plugins that crashed or hung the helper during a scan or a render. They are not probed again, not offered in the
@@ -33,6 +34,8 @@ export class PluginBlocklist {
   async load(): Promise<void> {
     if (this.loaded) return;
     this.loaded = true;
+    // Privacy mode: the blocklist is neither read from nor written to disk; it lasts for this session.
+    if (isPrivacyMode()) return;
     try {
       const parsed = JSON.parse(await fs.readFile(this.file, "utf8")) as Partial<Stored>;
       if (parsed.version === 1 && parsed.entries && typeof parsed.entries === "object") {
@@ -49,6 +52,8 @@ export class PluginBlocklist {
   private saving: Promise<void> = Promise.resolve();
 
   private save(): Promise<void> {
+    // Privacy mode: nothing is written.
+    if (isPrivacyMode()) return Promise.resolve();
     const run = async (): Promise<void> => {
       const stored: Stored = { version: 1, entries: Object.fromEntries(this.entries) };
       await fs.mkdir(path.dirname(this.file), { recursive: true });

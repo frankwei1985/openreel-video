@@ -24,6 +24,7 @@ import {
 import type { Effect } from "@openreel/core";
 import { v4 as uuidv4 } from "uuid";
 import { getLoadedEngineModules, loadEngineModules } from "../services/lazy-engines";
+import { safeGetItem } from "../services/safe-storage";
 
 type EffectsChangeCallback = (clipId: string, effects: Effect[]) => void;
 
@@ -145,7 +146,7 @@ type GpuGradeRunner = typeof import("@openreel/core/video/gpu-grade-runner");
 /** localStorage "openreel-grade-renderer" = "canvas2d" pins the clip effect / grade chain to the Canvas2D / WebGL path. */
 function canvas2dGradeForced(): boolean {
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem("openreel-grade-renderer") === "canvas2d";
+    return typeof localStorage !== "undefined" && safeGetItem("openreel-grade-renderer") === "canvas2d";
   } catch {
     return false;
   }

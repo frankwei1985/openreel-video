@@ -1,4 +1,6 @@
 /** Render-cache preferences kept per browser profile (the desktop scratch folder and total cap live in the main process). */
+import { isPrivacyMode } from "./privacy-mode";
+import { safeGetItem, safeSetItem } from "./safe-storage";
 
 export type PreviewResolution = "full" | "1080p";
 
@@ -28,30 +30,38 @@ export function defaultPrefs(): RenderCachePrefs {
 
 const clampCap = (cap: number) => Math.min(MAX_WEB_CAP_BYTES, Math.max(MIN_WEB_CAP_BYTES, Math.round(cap)));
 
-export function readRenderCachePrefs(): RenderCachePrefs {
+function normalize(raw: Partial<RenderCachePrefs> | null): RenderCachePrefs {
   const defaults = defaultPrefs();
+  if (!raw) return defaults;
+  const cap = raw.webCapBytes;
+  return {
+    resolution: raw.resolution === "full" || raw.resolution === "1080p" ? raw.resolution : defaults.resolution,
+    webCapBytes:
+      typeof cap === "number" && Number.isFinite(cap)
+        ? clampCap(cap)
+        : defaults.webCapBytes,
+    idleRender: typeof raw.idleRender === "boolean" ? raw.idleRender : defaults.idleRender,
+  };
+}
+
+/** This session's choice while privacy mode refuses the write; without it every patch would merge onto defaults. */
+let sessionPrefs: RenderCachePrefs | null = null;
+
+export function readRenderCachePrefs(): RenderCachePrefs {
+  if (isPrivacyMode()) return sessionPrefs ?? defaultPrefs();
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<RenderCachePrefs> | null;
-    if (!raw) return defaults;
-    const cap = raw.webCapBytes;
-    return {
-      resolution: raw.resolution === "full" || raw.resolution === "1080p" ? raw.resolution : defaults.resolution,
-      webCapBytes:
-        typeof cap === "number" && Number.isFinite(cap)
-          ? clampCap(cap)
-          : defaults.webCapBytes,
-      idleRender: typeof raw.idleRender === "boolean" ? raw.idleRender : defaults.idleRender,
-    };
+    return normalize(JSON.parse(safeGetItem(KEY) ?? "null") as Partial<RenderCachePrefs> | null);
   } catch {
-    return defaults;
+    return defaultPrefs();
   }
 }
 
 export function writeRenderCachePrefs(patch: Partial<RenderCachePrefs>): RenderCachePrefs {
   const merged = { ...readRenderCachePrefs(), ...patch };
   const next = { ...merged, webCapBytes: clampCap(merged.webCapBytes) };
+  sessionPrefs = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    safeSetItem(KEY, JSON.stringify(next));
   } catch {
     /* private mode: the choice lasts until reload */
   }

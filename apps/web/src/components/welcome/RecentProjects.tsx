@@ -9,6 +9,7 @@ import {
 } from "../../services/auto-save";
 import { useProjectStore } from "../../stores/project-store";
 import { useAnalytics, AnalyticsEvents } from "../../hooks/useAnalytics";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { useT } from "@openreel/i18n/react";
 
 const isDesktop =
@@ -36,8 +37,14 @@ export const RecentProjects: React.FC<RecentProjectsProps> = ({
     (state) => state.recoverFromAutoSave,
   );
   const { track } = useAnalytics();
+  // Privacy mode never writes saves, so there is nothing to list or recover.
+  const privacy = isPrivacyMode();
 
   useEffect(() => {
+    if (privacy) {
+      setIsLoading(false);
+      return;
+    }
     async function loadProjects() {
       try {
         const saves = await checkForRecovery();
@@ -68,7 +75,7 @@ export const RecentProjects: React.FC<RecentProjectsProps> = ({
     }
 
     loadProjects();
-  }, []);
+  }, [privacy]);
 
   const handleSelectProject = useCallback(
     async (project: RecentProject) => {
@@ -112,6 +119,8 @@ export const RecentProjects: React.FC<RecentProjectsProps> = ({
 
     return date.toLocaleDateString();
   };
+
+  if (privacy) return null;
 
   if (isLoading) {
     return (

@@ -7,6 +7,8 @@
  * then refined to the exact frame.
  */
 
+import { createMediaSource } from "./media-source";
+
 export interface SeekAnchorPlanOptions {
   /** Upper bound on anchors per media (memory is anchors x width x height x 4). */
   readonly maxAnchors?: number;
@@ -80,8 +82,8 @@ export async function sampleSeekAnchors(
   // that while the editor is busy: the sampler's decoder used to open on top of playback's.
   await options.waitUntilIdle?.();
   if (signal?.aborted) return empty;
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || signal?.aborted || !(await track.canDecode())) return empty;

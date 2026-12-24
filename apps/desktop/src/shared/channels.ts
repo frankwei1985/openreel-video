@@ -178,4 +178,6 @@ export const CHANNELS = {
   plughostLivePort: "openreel:plughost:livePort",
   /** Renderer -> main: app version, platform and window counts for get_app_state. */
   mcpAppInfo: "openreel:mcp:appInfo",
+  /** Renderer -> main: delete every local trace of this app on the desktop side (Chromium storage, userData files, temp leftovers). */
+  privacyClearLocalData: "openreel:privacy:clearLocalData",
 } as const;

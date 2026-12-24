@@ -7,6 +7,7 @@
 
 import { parsePluginPackage, pluginToFiles, type LoadedPlugin } from "./package";
 import type { PluginStore } from "./registry";
+import { isPersistenceDisabled, reportBlockedWrite } from "../storage/persistence-gate";
 
 const DB_NAME = "openreel-effect-plugins";
 const STORE = "plugins";
@@ -45,6 +46,7 @@ export class IndexedDbPluginStore implements PluginStore {
   }
 
   async list(): Promise<LoadedPlugin[]> {
+    if (isPersistenceDisabled()) return [];
     const db = await this.get();
     const rows = await wrap<Row[]>(db.transaction(STORE, "readonly").objectStore(STORE).getAll());
     const out: LoadedPlugin[] = [];
@@ -56,12 +58,20 @@ export class IndexedDbPluginStore implements PluginStore {
   }
 
   async put(plugin: LoadedPlugin): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-plugins");
+      return;
+    }
     const db = await this.get();
     const row: Row = { id: plugin.manifest.id, files: pluginToFiles(plugin), installedAt: Date.now() };
     await wrap(db.transaction(STORE, "readwrite").objectStore(STORE).put(row));
   }
 
   async remove(id: string): Promise<void> {
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-plugins");
+      return;
+    }
     const db = await this.get();
     await wrap(db.transaction(STORE, "readwrite").objectStore(STORE).delete(id));
   }

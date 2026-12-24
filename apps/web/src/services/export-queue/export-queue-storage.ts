@@ -1,6 +1,7 @@
 /* global IDBValidKey */
 import type { ExportQueueState, Project } from "@openreel/core";
 import { loadMediaBlob } from "../media-storage";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
 
 /**
  * Persistence for the export queue.
@@ -75,6 +76,10 @@ function tx<T>(
 }
 
 export async function saveQueueState(state: ExportQueueState): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("export-queue");
+    return;
+  }
   try {
     await tx("state", "readwrite", (t) => {
       t.objectStore("state").put(JSON.parse(JSON.stringify(state)), STATE_KEY);
@@ -85,6 +90,9 @@ export async function saveQueueState(state: ExportQueueState): Promise<void> {
 }
 
 export async function loadQueueState(): Promise<ExportQueueState | null> {
+  if (isPrivacyMode()) {
+    return null;
+  }
   try {
     const value = await tx<ExportQueueState>("state", "readonly", (t) => t.objectStore("state").get(STATE_KEY));
     return value && Array.isArray(value.jobs) ? value : null;
@@ -116,6 +124,10 @@ async function projectStoreHolds(id: string, blob: Blob): Promise<boolean> {
 
 /** Store a job's project snapshot. Returns false when it could not be persisted. */
 export async function saveSnapshot(jobId: string, project: Project): Promise<boolean> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("export-queue");
+    return false;
+  }
   try {
     const blobKeys: Record<string, string> = {};
     const blobs: Array<[string, Blob]> = [];
@@ -151,6 +163,9 @@ export async function saveSnapshot(jobId: string, project: Project): Promise<boo
 
 /** Read a snapshot back with its media blobs re-attached. */
 export async function loadSnapshot(jobId: string): Promise<Project | null> {
+  if (isPrivacyMode()) {
+    return null;
+  }
   try {
     const stored = await tx<StoredSnapshot>("snapshots", "readonly", (t) => t.objectStore("snapshots").get(jobId));
     if (!stored) return null;
@@ -181,6 +196,9 @@ export async function loadSnapshot(jobId: string): Promise<Project | null> {
 
 /** Drop snapshots of removed jobs and media blobs nothing references any more. */
 export async function pruneStorage(liveJobIds: () => ReadonlySet<string>): Promise<void> {
+  if (isPrivacyMode()) {
+    return;
+  }
   try {
     const db = await openDb();
     if (!db) return;
@@ -241,7 +259,9 @@ export interface BrowserOutputSink {
 }
 
 export async function createBrowserOutputSink(jobId: string, ext: string, mime: string): Promise<BrowserOutputSink> {
-  const dir = await outputDir();
+  const privacy = isPrivacyMode();
+  if (privacy) recordBlockedWrite("export-queue");
+  const dir = privacy ? null : await outputDir();
   const name = outputFileName(jobId, ext);
   if (dir) {
     try {
@@ -309,6 +329,8 @@ export async function createBrowserOutputSink(jobId: string, ext: string, mime: 
 export async function readBrowserOutput(jobId: string, ext: string): Promise<Blob | null> {
   const memory = memoryOutputs.get(jobId);
   if (memory) return memory;
+  // Privacy mode: nothing was written to OPFS, so only this session's in-memory file can answer.
+  if (isPrivacyMode()) return null;
   const dir = await outputDir();
   if (!dir) return null;
   try {
@@ -321,6 +343,8 @@ export async function readBrowserOutput(jobId: string, ext: string): Promise<Blo
 
 export async function deleteBrowserOutput(jobId: string, ext: string): Promise<void> {
   memoryOutputs.delete(jobId);
+  // Privacy mode: nothing was written to OPFS, so there is nothing on disk to remove.
+  if (isPrivacyMode()) return;
   const dir = await outputDir();
   await dir?.removeEntry(outputFileName(jobId, ext)).catch(() => undefined);
 }

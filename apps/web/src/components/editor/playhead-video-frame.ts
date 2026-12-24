@@ -1,12 +1,14 @@
+import { createMediaSource } from "@openreel/core/media/media-source";
+
 export function containWithin(width: number, height: number, max: number): { width: number; height: number } {
   const scale = Math.min(1, max / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
 export async function decodeVideoBackdrop(blob: Blob, time: number, max: number, signal?: AbortSignal): Promise<ImageBitmap | null> {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
   if (signal?.aborted) return null;
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   const dispose = () => input[Symbol.dispose]?.();
   signal?.addEventListener("abort", dispose, { once: true });
   try {

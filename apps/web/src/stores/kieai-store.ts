@@ -12,7 +12,8 @@
  */
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 
 export const MAX_POLL_RETRIES = 10;
 
@@ -143,6 +144,6 @@ export const useKieAIStore = create<KieAIStore>()(
       getTasksForProject: (projectId) =>
         get().tasks.filter((t) => t.projectId === projectId),
     }),
-    { name: "kieai-pending-tasks" },
+    { name: "kieai-pending-tasks", storage: createJSONStorage(() => safeLocalStorage) },
   ),
 );

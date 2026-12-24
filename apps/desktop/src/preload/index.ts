@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { CHANNELS } from "../shared/channels";
 import { appleSiliconDownload } from "../shared/apple-silicon";
 import { AUDIO_WARM_ARGUMENT } from "../shared/audio-warm";
+import { argvHasPrivacy, envHasPrivacy } from "../shared/privacy";
 import { installBootFallback } from "./boot-fallback";
 import { installAudioWarmFrame } from "./audio-warm-frame";
 import type { McpBridgeRequest } from "../shared/mcp";
@@ -10,6 +11,11 @@ contextBridge.exposeInMainWorld("openreel", {
   platform: "desktop",
   appleSiliconDownload: appleSiliconDownload(process.argv),
   publicOrigin: "https://openreel-3pq.pages.dev",
+  /** Privacy mode was requested at launch (`--privacy` / `OPENREEL_PRIVACY=1`); read by the renderer's privacy-mode.ts. */
+  privacy: argvHasPrivacy(process.argv) || envHasPrivacy(process.env),
+  /** Delete every local trace of this app on the desktop side (Chromium storage, userData files, temp leftovers). */
+  clearLocalData: (): Promise<{ ok: boolean; errors: string[] }> =>
+    ipcRenderer.invoke(CHANNELS.privacyClearLocalData, undefined),
   // Synchronous so it is known before first render. Anything but `true` (including a failed call) is false.
   automation: ((): boolean => {
     try {

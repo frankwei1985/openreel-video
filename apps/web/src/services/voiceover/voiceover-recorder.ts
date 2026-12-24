@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { getRealtimeAudioGraph } from "@openreel/core";
+import { safeGetItem, safeSetItem } from "../safe-storage";
 import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { useUIStore } from "../../stores/ui-store";
@@ -110,7 +111,7 @@ const rt: Runtime = {
 
 function readStoredPrefs(): VoiceOverPrefs {
   try {
-    return parseVoiceOverPrefs(window.localStorage.getItem(VOICE_OVER_PREFS_KEY));
+    return parseVoiceOverPrefs(safeGetItem(VOICE_OVER_PREFS_KEY));
   } catch {
     return { ...DEFAULT_VOICE_OVER_PREFS };
   }
@@ -118,7 +119,7 @@ function readStoredPrefs(): VoiceOverPrefs {
 
 function storePrefs(prefs: VoiceOverPrefs): void {
   try {
-    window.localStorage.setItem(VOICE_OVER_PREFS_KEY, JSON.stringify(prefs));
+    safeSetItem(VOICE_OVER_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Remembering the settings is a convenience; recording works without it.
   }

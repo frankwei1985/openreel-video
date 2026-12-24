@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 
 type ThemeMode = "light" | "dark" | "auto";
 
@@ -56,6 +57,7 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: "openreel-theme",
+      storage: createJSONStorage(() => safeLocalStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {
           const isDark = calculateIsDark(state.mode);

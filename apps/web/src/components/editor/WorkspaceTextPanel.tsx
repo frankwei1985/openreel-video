@@ -10,6 +10,7 @@ import {
 } from "@openreel/ui";
 import { BookmarkPlus, Trash2 } from "lucide-react";
 import { toast } from "../../stores/notification-store";
+import { safeGetItem, safeSetItem } from "../../services/safe-storage";
 import type { TextStyle } from "@openreel/core";
 import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore } from "../../stores/timeline-store";
@@ -310,7 +311,7 @@ function SavedTextStyles({
   const [styles, setStyles] = useState<TitlePreset[]>(() => {
     try {
       const value: unknown = JSON.parse(
-        localStorage.getItem("openreel-saved-text-styles") ?? "[]",
+        safeGetItem("openreel-saved-text-styles") ?? "[]",
       );
       return Array.isArray(value)
         ? value
@@ -329,7 +330,7 @@ function SavedTextStyles({
   });
   const save = (next: TitlePreset[]) => {
     try {
-      localStorage.setItem("openreel-saved-text-styles", JSON.stringify(next));
+      safeSetItem("openreel-saved-text-styles", JSON.stringify(next));
       setStyles(next);
     } catch {
       toast.error(translateNow("Could not save style"), translateNow("Local storage is unavailable."));

@@ -5,6 +5,7 @@ import {
   subscribeWithSelector,
   type PersistStorage,
 } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 
 export const TIMELINE_WORKSPACE_STORAGE_KEY = "openreel-timeline-workspace";
 
@@ -14,7 +15,7 @@ interface TimelineWorkspace {
 }
 
 const createWorkspaceStorage = (): PersistStorage<TimelineWorkspace> | undefined => {
-  const storage = createJSONStorage<TimelineWorkspace>(() => localStorage);
+  const storage = createJSONStorage<TimelineWorkspace>(() => safeLocalStorage);
   if (!storage) return undefined;
 
   let savedState: TimelineWorkspace | undefined;

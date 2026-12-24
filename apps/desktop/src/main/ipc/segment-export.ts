@@ -9,6 +9,8 @@ import { installNavigationGuard } from "../nav-guard";
 import { getVerifiedEncoders, isHardwareEncoder } from "../sidecar/encoder-probe";
 import { SegmentSession, type SessionSegment } from "../sidecar/segment-session";
 import { appTempDir, newTempPathReady, releaseTemp } from "../temp-dir";
+import { isPrivacyMode } from "../privacy-mode";
+import { PRIVACY_RENDERER_ARG } from "../../shared/privacy";
 import { acquirePowerHold, releasePowerHold } from "../power";
 import { cancelExport, isChaptersMetadata, resolveExportArgs, type ExportStartArgs } from "./export";
 import { canHoldChapters } from "../sidecar/export-job";
@@ -77,6 +79,8 @@ function createWorkerWindow(sessionId: string, role: "video" | "audio"): Browser
       spellcheck: false,
       // A hidden renderer must keep rendering at full speed.
       backgroundThrottling: false,
+      // Privacy mode: these are full renderers, so they need the same marker as the editor window.
+      additionalArguments: isPrivacyMode() ? [PRIVACY_RENDERER_ARG] : [],
     },
   });
   installNavigationGuard(win, APP_INDEX);

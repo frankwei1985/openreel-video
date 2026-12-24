@@ -28,6 +28,7 @@ import { WorkspaceTabs, workspaceTabPanel } from "./WorkspacePrimitives";
 import { FONT_CATEGORIES, useCustomFonts } from "./inspector/font-options";
 import { useTextFontEdit } from "./inspector/useTextFontEdit";
 import { ensureFontFamily } from "../../services/project-fonts";
+import { safeGetItem, safeSetItem } from "../../services/safe-storage";
 import { useT } from "@openreel/i18n/react";
 import { translateNow } from "@openreel/i18n/translate";
 
@@ -40,7 +41,7 @@ const DEFAULT_BRAND_COLORS = ["#34D399", "#111318", "#FFFFFF", "#8A8F98"] as con
 function newShapeStyle(): { fill: { type: "solid"; color: string; opacity: number }; stroke: { color: string; width: number; opacity: number } } {
   let color = "#FFFFFF";
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem("openreel-brand-colors") ?? "null");
+    const saved: unknown = JSON.parse(safeGetItem("openreel-brand-colors") ?? "null");
     if (Array.isArray(saved) && typeof saved[0] === "string" && /^#[0-9a-f]{6}$/i.test(saved[0])) color = saved[0];
   } catch {
     // Unreadable storage falls back to white.
@@ -49,11 +50,11 @@ function newShapeStyle(): { fill: { type: "solid"; color: string; opacity: numbe
 }
 
 function readBrandValue(key: string, fallback: string) {
-  try { return localStorage.getItem(key) || fallback; }
+  try { return safeGetItem(key) || fallback; }
   catch { return fallback; }
 }
 function saveBrandValue(key: string, value: string) {
-  try { localStorage.setItem(key, value); }
+  try { safeSetItem(key, value); }
   catch { /* Keep the current in-memory brand usable if storage is unavailable. */ }
 }
 
@@ -97,7 +98,7 @@ export function WorkspaceGraphicsPanel({
     const fallback = [...DEFAULT_BRAND_COLORS];
     try {
       const saved: unknown = JSON.parse(
-        localStorage.getItem("openreel-brand-colors") ?? "null",
+        safeGetItem("openreel-brand-colors") ?? "null",
       );
       return Array.isArray(saved) &&
         saved.length === 4 &&
@@ -115,7 +116,7 @@ export function WorkspaceGraphicsPanel({
   const [applyingBrand, setApplyingBrand] = useState(false);
   const [brandConfigured, setBrandConfigured] = useState(() => {
     try {
-      return ["openreel-brand-name", "openreel-brand-colors", "openreel-brand-font"].some(key => localStorage.getItem(key) !== null);
+      return ["openreel-brand-name", "openreel-brand-colors", "openreel-brand-font"].some(key => safeGetItem(key) !== null);
     } catch {
       return false;
     }

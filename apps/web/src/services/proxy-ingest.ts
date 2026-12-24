@@ -33,6 +33,8 @@ import {
   useDesktopIngestStore,
 } from "./desktop-ingest";
 import { translateNow } from "@openreel/i18n/translate";
+import { isPrivacyMode } from "./privacy-mode";
+import { safeGetItem, safeRemoveItem, safeSetItem } from "./safe-storage";
 
 /**
  * Proxy / ingest workflow on the web side: the ingest preset, the background proxy job queue
@@ -47,17 +49,26 @@ const JOBS_KEY = (projectId: string) => `openreel.proxyJobs.${projectId}`;
 /** An item imported longer ago than this is a project load, not an import. */
 const FRESH_IMPORT_MS = 30_000;
 
+/**
+ * This session's values while privacy mode refuses the write: without them every read would look like a
+ * first run, so a project switch would drop the queued jobs and reset the resume quality.
+ */
+const sessionValues = new Map<string, string>();
+
 function readStorage(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    if (isPrivacyMode()) return sessionValues.get(key) ?? null;
+    return safeGetItem(key);
   } catch {
     return null;
   }
 }
 function writeStorage(key: string, value: string | null): void {
+  if (value === null) sessionValues.delete(key);
+  else sessionValues.set(key, value);
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (value === null) safeRemoveItem(key);
+    else safeSetItem(key, value);
   } catch {
     /* private mode / blocked storage: the queue just will not resume */
   }

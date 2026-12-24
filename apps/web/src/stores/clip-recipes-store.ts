@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 import type { ClipRecipe, ClipRecipeStep } from "../services/clip-recipes";
 
 export const useClipRecipesStore = create<{
@@ -21,6 +22,6 @@ export const useClipRecipesStore = create<{
           ],
         })),
     }),
-    { name: "openreel-clip-recipes", version: 1 },
+    { name: "openreel-clip-recipes", version: 1, storage: createJSONStorage(() => safeLocalStorage) },
   ),
 );

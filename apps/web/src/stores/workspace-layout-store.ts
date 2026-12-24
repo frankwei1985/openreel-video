@@ -10,7 +10,8 @@
  */
 import { useCallback } from "react";
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 import { useEditorWorkspaceStore, type AssetSection } from "./editor-workspace-store";
 import { useUIStore } from "./ui-store";
 
@@ -226,6 +227,7 @@ export const useWorkspaceLayoutStore = create<WorkspaceLayoutState>()(
     }),
     {
       name: "openreel-workspaces",
+      storage: createJSONStorage(() => safeLocalStorage),
       version: 1,
       partialize: (state) => ({ layout: state.layout, userWorkspaces: state.userWorkspaces, activeId: state.activeId }),
       merge: (persisted, current) => {

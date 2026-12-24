@@ -4,6 +4,19 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 /**
+ * Privacy mode, resolved lazily: this module is also loaded standalone (the cross-process lock test strips
+ * its types into a plain `.mjs` child), where the privacy module cannot be resolved and privacy mode is off.
+ */
+function privacyModeOn(): boolean {
+  if (typeof require !== "function") return false;
+  try {
+    return (require("./privacy-mode") as typeof import("./privacy-mode")).isPrivacyMode();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Project file locking.
  *
  * Opening a project on desktop takes a lock file beside it (`.<name>.lock`). A second window or app
@@ -144,6 +157,7 @@ export class ProjectLocks {
 
   async acquire(projectPath: string, owner: string): Promise<LockResult> {
     const lockPath = lockPathFor(projectPath);
+    if (privacyModeOn()) return this.acquireInMemory(lockPath, owner);
     const mine = this.held.get(lockPath);
     if (mine) {
       if (mine.owner === owner) return { status: "acquired" };
@@ -176,6 +190,23 @@ export class ProjectLocks {
     return { status: "unsupported", reason: "lock contention" };
   }
 
+  /**
+   * Privacy mode: no lock file is written next to the project. A live lock of another editor is still honoured
+   * (read-only), and the locks of this process are kept in memory, so two windows of one app still cannot open
+   * the same project. A second app instance is no longer kept out.
+   */
+  private async acquireInMemory(lockPath: string, owner: string): Promise<LockResult> {
+    const mine = this.held.get(lockPath);
+    if (mine) {
+      if (mine.owner === owner) return { status: "acquired" };
+      return { status: "held", holder: { pid: this.pid, host: this.host, user: this.user, since: mine.startedAt, heartbeatAt: this.now(), sameApp: true, sameHost: true } };
+    }
+    const info = await this.read(lockPath);
+    if (info && !isStale(info, this.now(), this.host, this.pidAlive)) return { status: "held", holder: this.holderOf(info) };
+    this.held.set(lockPath, { owner, startedAt: this.now() });
+    return { status: "acquired" };
+  }
+
   async release(projectPath: string, owner: string): Promise<boolean> {
     const lockPath = lockPathFor(projectPath);
     const mine = this.held.get(lockPath);
@@ -201,6 +232,8 @@ export class ProjectLocks {
    * the process exits (the lock would then be left behind for the next opener to wait out).
    */
   private removeIfMine(lockPath: string, owner: string): void {
+    // Privacy mode never wrote a lock file, so there is nothing of ours to remove.
+    if (privacyModeOn()) return;
     try {
       const info = parseLock(readFileSync(lockPath, "utf8"));
       if (info && info.owner === owner && info.instanceId === this.instanceId) rmSync(lockPath, { force: true });
@@ -211,12 +244,14 @@ export class ProjectLocks {
 
   /** Synchronous release for process exit, where an await would never finish. */
   releaseAllSync(fsSync: { readFileSync(p: string, e: "utf8"): string; rmSync(p: string, o: { force: boolean }): void }): void {
-    for (const [lockPath, entry] of this.held) {
-      try {
-        const info = parseLock(fsSync.readFileSync(lockPath, "utf8"));
-        if (info && info.owner === entry.owner && info.instanceId === this.instanceId) fsSync.rmSync(lockPath, { force: true });
-      } catch {
-        /* already gone */
+    if (!privacyModeOn()) {
+      for (const [lockPath, entry] of this.held) {
+        try {
+          const info = parseLock(fsSync.readFileSync(lockPath, "utf8"));
+          if (info && info.owner === entry.owner && info.instanceId === this.instanceId) fsSync.rmSync(lockPath, { force: true });
+        } catch {
+          /* already gone */
+        }
       }
     }
     this.held.clear();
@@ -229,6 +264,11 @@ export class ProjectLocks {
 
   /** One heartbeat pass; exported for tests (the timer calls it). */
   async beat(): Promise<void> {
+    // Privacy mode: no lock file is ours, so nothing is read back or rewritten.
+    if (privacyModeOn()) {
+      this.stopHeartbeatIfIdle();
+      return;
+    }
     for (const [lockPath, entry] of [...this.held]) {
       const info = await this.read(lockPath);
       // Taken over (we were suspended past the stale window) or deleted: do not fight for it.

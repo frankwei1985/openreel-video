@@ -7,6 +7,7 @@ import studio from './marketplace/studio';
 import events from './marketplace/events';
 import crash from './crash/routes';
 import collab from './collab/routes';
+import media from './media/routes';
 import { isAllowedOrigin } from './collab/origin';
 
 export { ProjectRoom } from './collab/room-do';
@@ -19,7 +20,8 @@ app.use('/*', cors({
     return isAllowedOrigin(origin) ? origin : undefined;
   },
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Bundle-ID', 'X-User-Id', 'X-Creator-Id', 'X-Creator-Handle'],
+  allowHeaders: ['Content-Type', 'Authorization', 'Accept', 'Range', 'X-Bundle-ID', 'X-User-Id', 'X-Creator-Id', 'X-Creator-Handle'],
+  exposeHeaders: ['Content-Length', 'Content-Range', 'Accept-Ranges', 'ETag'],
   maxAge: 86400,
 }));
 
@@ -30,6 +32,9 @@ app.route('/v1', events);
 
 // Real-time collaboration rooms (Durable Object per project).
 app.route('/v1', collab);
+
+// Media vault: multipart upload to R2 + Range reads (docs/privacy-mode-plan.md §10).
+app.route('/v1/media', media);
 
 // Desktop/app crash + error collection (POST /crash; guarded GET /crash).
 app.route('/', crash);

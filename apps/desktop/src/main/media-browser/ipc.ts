@@ -12,13 +12,15 @@ import {
   mediaBrowserWriteSidecarArgsSchema,
 } from "../../shared/ipc-contract";
 import { handle } from "../ipc";
+import { privacyPath } from "../privacy-mode";
 import { resolveFfmpegPath } from "../sidecar/ffmpeg-path";
 import { listDirectory, listPlaces } from "./browse";
 import { buildPreview, filmstripOf, prepareClipFile, probeClip, thumbnailOf, type ToolContext } from "./tools";
 import { readXmpOfFile, writeSidecarFor } from "./xmp-io";
 
 function context(): ToolContext {
-  return { ffmpegPath: resolveFfmpegPath(), cacheDir: path.join(app.getPath("userData"), "media-browser") };
+  // Privacy mode: joined clips, previews and concat lists live in the temporary privacy root (deleted on exit).
+  return { ffmpegPath: resolveFfmpegPath(), cacheDir: privacyPath("media-browser") ?? path.join(app.getPath("userData"), "media-browser") };
 }
 
 export function registerMediaBrowserIpc(): void {

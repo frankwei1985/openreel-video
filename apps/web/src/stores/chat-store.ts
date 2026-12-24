@@ -23,6 +23,7 @@ import {
 } from "./chat-history-store";
 import { useSettingsStore } from "./settings-store";
 import { useProjectStore } from "./project-store";
+import { isPrivacyMode } from "../services/privacy-mode";
 
 /** Every "I stopped early" notice contains this phrase; the chat panel matches it to offer "Keep going". */
 export const CONTINUE_NOTICE_PHRASE = "Ask me to continue";
@@ -313,7 +314,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         host,
         llm,
         tools,
-        system: useSettingsStore.getState().agentFrameImages === false
+        system: useSettingsStore.getState().agentFrameImages === false || isPrivacyMode()
           ? EDITING_SYSTEM + " Images are disabled. Use numerical inspection results and never claim to see the frames."
           : EDITING_SYSTEM,
         messages: get().conversation,

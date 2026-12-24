@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { safeGetItem, safeSetItem } from "../../../services/safe-storage";
 
 /**
  * Coach marks shown once after the AI path hands the user into the editor (spec 2.4):
@@ -13,7 +14,7 @@ export const COACH_STORAGE_KEY = "openreel-ai-coach-seen";
 
 function readSeen(): CoachStep[] {
   try {
-    const raw = localStorage.getItem(COACH_STORAGE_KEY);
+    const raw = safeGetItem(COACH_STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
       ? COACH_STEPS.filter((step) => (parsed as unknown[]).includes(step))
@@ -25,7 +26,7 @@ function readSeen(): CoachStep[] {
 
 function writeSeen(seen: readonly CoachStep[]): void {
   try {
-    localStorage.setItem(COACH_STORAGE_KEY, JSON.stringify(seen));
+    safeSetItem(COACH_STORAGE_KEY, JSON.stringify(seen));
   } catch {
     // blocked storage: marks may show again next session, which is harmless
   }

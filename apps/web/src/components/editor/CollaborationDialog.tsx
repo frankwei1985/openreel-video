@@ -4,6 +4,8 @@ import { toast } from "../../stores/notification-store";
 import { useProjectStore } from "../../stores/project-store";
 import { connectionOf, parseInviteLink, useCollabStore, type CollabInvite } from "../../services/collab/collab-store";
 import { OPENREEL_CLOUD_URL } from "../../config/api-endpoints";
+import { isPrivacyMode } from "../../services/privacy-mode";
+import { safeGetItem } from "../../services/safe-storage";
 import { CollaboratorAvatars } from "./CollaboratorAvatars";
 import { useT } from "@openreel/i18n/react";
 import { translateNow } from "@openreel/i18n/translate";
@@ -72,6 +74,7 @@ function LockList() {
 
 export function CollaborationDialog() {
   const t = useT();
+  const privacy = isPrivacyMode();
   const open = useCollabStore((s) => s.dialogOpen);
   const closeDialog = useCollabStore((s) => s.closeDialog);
   const sessionInfo = useCollabStore((s) => s.session);
@@ -80,7 +83,7 @@ export function CollaborationDialog() {
   const error = useCollabStore((s) => s.error);
   const [name] = useState(() => {
     try {
-      return localStorage.getItem("openreel.collab.name") ?? "";
+      return safeGetItem("openreel.collab.name") ?? "";
     } catch {
       return "";
     }
@@ -141,6 +144,12 @@ export function CollaborationDialog() {
 
         {error && <p role="alert" className="rounded-md border border-border bg-status-warning/10 px-3 py-2 text-xs" data-testid="collab-error">{error}</p>}
 
+        {privacy && (
+          <p role="alert" className="rounded-md border border-border bg-status-warning/10 px-3 py-2 text-xs" data-testid="collab-privacy">
+            {t("Collaboration is unavailable in privacy mode.")}
+          </p>
+        )}
+
         {sessionInfo ? (
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-sm" data-testid="collab-status" data-connection={connection}>
@@ -180,7 +189,7 @@ export function CollaborationDialog() {
                 )}
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="secondary" onClick={() => useCollabStore.getState().setPendingInvite(null)}>{t("Not now")}</Button>
-                  <Button type="button" disabled={busy} onClick={() => void join()}>{t("Join session")}</Button>
+                  <Button type="button" disabled={busy || privacy} onClick={() => void join()}>{t("Join session")}</Button>
                 </div>
               </section>
             ) : (
@@ -190,7 +199,7 @@ export function CollaborationDialog() {
                   <p className="text-xs text-fg-muted">{t("Starts a room from the open project. You get an editor link and a view-only link.")}</p>
                   <div className="flex items-center justify-between gap-2">
                     <button type="button" className="text-xs text-fg-2 underline" onClick={() => setAdvanced((v) => !v)}>{advanced ? t("Hide server") : t("Server…")}</button>
-                    <Button type="button" disabled={busy} onClick={() => void start()}>{t("Start session")}</Button>
+                    <Button type="button" disabled={busy || privacy} onClick={() => void start()}>{t("Start session")}</Button>
                   </div>
                   {advanced && <Input aria-label={t("Collaboration server")} placeholder={OPENREEL_CLOUD_URL} value={server} onChange={(event) => setServer(event.target.value)} />}
                 </section>
@@ -198,7 +207,7 @@ export function CollaborationDialog() {
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-2">{t("Join with an invite link")}</h3>
                   <Input aria-label={t("Invite link")} placeholder={t("Paste an invite link")} value={link} onChange={(event) => setLink(event.target.value)} />
                   <div className="flex justify-end">
-                    <Button type="button" variant="secondary" disabled={busy || !invite} onClick={() => void join()}>{t("Join session")}</Button>
+                    <Button type="button" variant="secondary" disabled={busy || privacy || !invite} onClick={() => void join()}>{t("Join session")}</Button>
                   </div>
                 </section>
               </>

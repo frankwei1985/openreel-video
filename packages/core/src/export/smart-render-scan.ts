@@ -1,4 +1,5 @@
 import { descriptionBytes, parseAvcC } from "./avc-config";
+import { createMediaSource } from "../media/media-source";
 import type { SmartRenderEngine, SmartRenderSourceInfo } from "./smart-render";
 
 type MediaBunnyModule = typeof import("mediabunny");
@@ -119,8 +120,8 @@ async function scan(
   blob: Blob,
   engine: SmartRenderEngine,
 ): Promise<SmartRenderSourceInfo | null> {
-  const { Input, BlobSource, ALL_FORMATS, EncodedPacketSink } = mediabunny;
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, EncodedPacketSink } = mediabunny;
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) return null;

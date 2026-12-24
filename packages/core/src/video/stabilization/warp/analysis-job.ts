@@ -1,6 +1,7 @@
 import { analyzeSequence, WarpAnalysisCancelled } from "./analysis";
 import type { GrayFrame } from "./motion-estimate";
 import type { WarpAnalysis } from "./types";
+import { createMediaSource } from "../../../media/media-source";
 
 export interface AnalysisRequest {
   readonly blob: Blob;
@@ -32,8 +33,8 @@ export async function runAnalysisJob(
   request: AnalysisRequest,
   hooks: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<WarpAnalysis> {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(request.blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(request.blob), formats: ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new Error("This file has no video to stabilize");
   const duration = Math.max(0, request.endTime - request.startTime);

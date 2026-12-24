@@ -2,13 +2,39 @@ import { promises as fs, mkdirSync, mkdtempSync, lstatSync, chmodSync, rmSync, r
 import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
+import { argvHasPrivacy, envHasPrivacy } from "../shared/privacy";
 
 export const STALE_TEMP_MS = 24 * 60 * 60 * 1000;
 
 const tracked = new Set<string>();
 let resolvedDir: string | null = null;
 
+/** True when this process may delete the whole temp directory, not just the paths it created. */
+let exclusiveOwner = false;
+
+/**
+ * Declare whether this process is the only one using the temp directory. The main process sets it
+ * from the single-instance lock: without it, quitting only removes the paths this process created, so
+ * a second instance's in-flight files survive.
+ */
+export function setTempDirExclusiveOwner(value: boolean): void {
+  exclusiveOwner = value;
+}
+
+/** The predictable path every non-privacy instance shares. */
+function sharedTempDir(): string {
+  return path.join(os.tmpdir(), "openreel-temp");
+}
+
 function defaultTempDir(): string {
+  // Privacy mode keeps every intermediate file inside the temporary profile (main/privacy-mode.ts),
+  // so nothing of the user's content reaches the shared temp directory. The flag is read from the
+  // electron-free shared contract, and privacy-mode is required only when it is on, so this module
+  // stays unit-testable without an Electron runtime.
+  if (argvHasPrivacy(process.argv) || envHasPrivacy(process.env)) {
+    const privacy = require("./privacy-mode") as typeof import("./privacy-mode");
+    return privacy.privacyPath("temp") ?? path.join(os.tmpdir(), "openreel-temp");
+  }
   return path.join(os.tmpdir(), "openreel-temp");
 }
 
@@ -156,9 +182,25 @@ export function cleanupTempOnQuit(): void {
     }
   }
   tracked.clear();
+  if (!resolvedDir) return;
+  const dir = resolvedDir;
+  resolvedDir = null;
   try {
-    if (resolvedDir) rmdirSync(resolvedDir);
+    if (exclusiveOwner || dir !== sharedTempDir()) {
+      // Private to this process (a privacy sandbox or a mkdtemp fallback), or we hold the
+      // single-instance lock: the untracked intermediates (segment dirs, two-pass dirs, smart-render
+      // run files) can go too.
+      rmSync(dir, { recursive: true, force: true });
+    } else {
+      // The shared directory may still hold another instance's in-flight files: remove it only when
+      // empty, and leave the rest to sweepStaleTemp() on the next startup.
+      rmdirSync(dir);
+    }
   } catch {
-    // not empty (another instance) or already gone
+    // best effort
   }
 }
+
+// A crash or a forced kill never reaches will-quit, so the exit hook is the last chance to remove
+// the directory.
+process.on("exit", cleanupTempOnQuit);

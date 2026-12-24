@@ -11,6 +11,7 @@ import { EditorHeaderIcon } from "./EditorHeaderIcon";
 import { EditorExportControl } from "./EditorExportControl";
 import { getQuickExportPresets, type QuickExportPresetId } from "../../services/quick-export-presets";
 import { WorkspaceSaveStatus } from "./WorkspaceSaveStatus";
+import { PrivacyBadge } from "./PrivacyBadge";
 import { EditorMenuBar } from "./EditorMenuBar";
 import React, { lazy, Suspense, useCallback, useState, useEffect, useMemo, useRef } from "react";
 import { X } from "@/icons/lucide-compat";
@@ -316,6 +317,7 @@ export const Toolbar: React.FC = () => {
         <WorkspaceSaveStatus />
       </div>
       <div className="workspace-actions">
+        <PrivacyBadge />
         <div role="group" aria-label={t("Editing mode")} className="workspace-mode">
           <ShadcnButton variant="ghost" aria-pressed={!aiMode} onClick={() => useUIStore.getState().setPanelVisible("agentChat", false)}>{t("Manual")}</ShadcnButton>
           <ShadcnButton variant="ghost" aria-pressed={aiMode} onClick={() => { const c = useAIConnectionStore.getState(); if (!c.model.trim() || (!c.apiKey && c.provider !== "compatible")) useEditorWorkspaceStore.getState().setAIConnectionOpen(true); else useUIStore.getState().setPanelVisible("agentChat", true); }}><EditorHeaderIcon kind="ai" /> {t("AI assist")}</ShadcnButton>

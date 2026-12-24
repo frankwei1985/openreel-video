@@ -19,6 +19,10 @@ export type Bindings = {
   EVENT_HMAC_SECRET?: string;
   /** durable storage for desktop/app crash + error reports (POST /crash) */
   CRASHES_BUCKET?: R2Bucket;
+  /** media vault: the single copy of user media (multipart upload + Range reads) */
+  MEDIA_BUCKET?: R2Bucket;
+  /** media vault: max accepted upload size in bytes (default 5 GiB) */
+  MEDIA_MAX_BYTES?: string;
   /** one Durable Object per shared project (real-time collaboration) */
   COLLAB_ROOMS?: DurableObjectNamespace;
   /** bearer token guarding the crash list/read endpoints (GET /crash) */

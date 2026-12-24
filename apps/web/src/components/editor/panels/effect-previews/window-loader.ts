@@ -1,4 +1,4 @@
-import { createMediaImageBitmap, type MediaItem } from "@openreel/core";
+import { createMediaImageBitmap, createMediaSource, type MediaItem } from "@openreel/core";
 import type { PreviewWindow, PreviewWindowOrigin, WindowLoader } from "./preview-engine";
 import {
   buildWindowTimes,
@@ -399,8 +399,8 @@ async function loadVideoWindow(
   partnerFeed: PartnerFeed,
   natural = false,
 ): Promise<PreviewWindow | null> {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode()) || signal.aborted) return null;
@@ -457,8 +457,8 @@ async function loadVideoWindow(
 
 /** One frame of a video at card resolution (the incoming shot of transition cards). Null when it cannot be decoded. */
 async function decodeVideoFrame(blob: Blob, time: number, size: PreviewSize): Promise<ImageBitmap | null> {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) return null;
@@ -484,8 +484,8 @@ async function decodeVideoFrames(
   put: (index: number, bitmap: ImageBitmap) => void,
   stopped: () => boolean,
 ): Promise<void> {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) return;

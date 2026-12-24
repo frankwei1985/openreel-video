@@ -10,6 +10,8 @@
  * - A verification hash is stored to validate the master password
  */
 
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
+
 const SECURE_DB_NAME = "openreel-secure";
 const SECURE_DB_VERSION = 1;
 const STORE_SECRETS = "secrets";
@@ -131,6 +133,65 @@ function idbTransaction<T>(
   });
 }
 
+// Privacy mode: secrets live in memory for this session only and `openreel-secure` is never
+// opened (opening it would create the database file). The desktop keychain path is unchanged.
+const memoryMeta = new Map<string, MetaRecord>();
+const memorySecrets = new Map<string, SecureRecord>();
+
+async function readMeta(id: string): Promise<MetaRecord | undefined> {
+  if (isPrivacyMode()) return memoryMeta.get(id);
+  const db = await getDatabase();
+  return idbTransaction<MetaRecord | undefined>(db, STORE_META, "readonly", (store) => store.get(id));
+}
+
+async function writeMeta(record: MetaRecord): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("secure-storage");
+    memoryMeta.set(record.id, record);
+    return;
+  }
+  const db = await getDatabase();
+  await idbTransaction(db, STORE_META, "readwrite", (store) => store.put(record));
+}
+
+async function readSecret(id: string): Promise<SecureRecord | undefined> {
+  if (isPrivacyMode()) return memorySecrets.get(id);
+  const db = await getDatabase();
+  return idbTransaction<SecureRecord | undefined>(db, STORE_SECRETS, "readonly", (store) => store.get(id));
+}
+
+async function writeSecret(record: SecureRecord): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("secure-storage");
+    memorySecrets.set(record.id, record);
+    return;
+  }
+  const db = await getDatabase();
+  await idbTransaction(db, STORE_SECRETS, "readwrite", (store) => store.put(record));
+}
+
+async function removeSecretRecord(id: string): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("secure-storage");
+    memorySecrets.delete(id);
+    return;
+  }
+  const db = await getDatabase();
+  await idbTransaction(db, STORE_SECRETS, "readwrite", (store) => store.delete(id));
+}
+
+async function allSecretRecords(): Promise<SecureRecord[]> {
+  if (isPrivacyMode()) return [...memorySecrets.values()];
+  const db = await getDatabase();
+  return new Promise<SecureRecord[]>((resolve, reject) => {
+    const tx = db.transaction(STORE_SECRETS, "readonly");
+    const store = tx.objectStore(STORE_SECRETS);
+    const request = store.getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 async function deriveKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
   const encoder = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
@@ -183,13 +244,7 @@ async function decrypt(encrypted: ArrayBuffer, iv: Uint8Array, key: CryptoKey): 
  */
 export async function isMasterPasswordSet(): Promise<boolean> {
   if (desktopKeychain()) return true;
-  const db = await getDatabase();
-  const meta = await idbTransaction<MetaRecord | undefined>(
-    db,
-    STORE_META,
-    "readonly",
-    (store) => store.get("verification"),
-  );
+  const meta = await readMeta("verification");
   return !!meta;
 }
 
@@ -224,16 +279,9 @@ export async function setupMasterPassword(password: string): Promise<void> {
   const verificationPlaintext = "openreel-verify-v1";
   const { encrypted: verificationData, iv: verificationIv } = await encrypt(verificationPlaintext, key);
 
-  const db = await getDatabase();
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "salt", value: salt }),
-  );
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "verification", value: verificationData }),
-  );
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "verification_iv", value: verificationIv }),
-  );
+  await writeMeta({ id: "salt", value: salt });
+  await writeMeta({ id: "verification", value: verificationData });
+  await writeMeta({ id: "verification_iv", value: verificationIv });
 
   derivedKey = key;
 
@@ -264,25 +312,9 @@ export async function unlockSession(password: string): Promise<boolean> {
     );
   }
 
-  const db = await getDatabase();
-  const saltMeta = await idbTransaction<MetaRecord | undefined>(
-    db,
-    STORE_META,
-    "readonly",
-    (store) => store.get("salt"),
-  );
-  const verificationMeta = await idbTransaction<MetaRecord | undefined>(
-    db,
-    STORE_META,
-    "readonly",
-    (store) => store.get("verification"),
-  );
-  const verificationIvMeta = await idbTransaction<MetaRecord | undefined>(
-    db,
-    STORE_META,
-    "readonly",
-    (store) => store.get("verification_iv"),
-  );
+  const saltMeta = await readMeta("salt");
+  const verificationMeta = await readMeta("verification");
+  const verificationIvMeta = await readMeta("verification_iv");
 
   if (!saltMeta || !verificationMeta || !verificationIvMeta) {
     throw new Error("Master password not configured");
@@ -354,14 +386,7 @@ export async function changeMasterPassword(
   const oldKey = derivedKey;
 
   // Decrypt all existing secrets
-  const db = await getDatabase();
-  const allSecrets = await new Promise<SecureRecord[]>((resolve, reject) => {
-    const tx = db.transaction(STORE_SECRETS, "readonly");
-    const store = tx.objectStore(STORE_SECRETS);
-    const request = store.getAll();
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+  const allSecrets = await allSecretRecords();
 
   const decryptedSecrets: Array<{ id: string; label: string; value: string; createdAt: number }> = [];
   for (const record of allSecrets) {
@@ -385,15 +410,9 @@ export async function changeMasterPassword(
   const verificationPlaintext = "openreel-verify-v1";
   const { encrypted: verificationData, iv: verificationIv } = await encrypt(verificationPlaintext, newKey);
 
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "salt", value: newSalt }),
-  );
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "verification", value: verificationData }),
-  );
-  await idbTransaction(db, STORE_META, "readwrite", (store) =>
-    store.put({ id: "verification_iv", value: verificationIv }),
-  );
+  await writeMeta({ id: "salt", value: newSalt });
+  await writeMeta({ id: "verification", value: verificationData });
+  await writeMeta({ id: "verification_iv", value: verificationIv });
 
   // Re-encrypt all secrets with new key
   for (const secret of decryptedSecrets) {
@@ -406,9 +425,7 @@ export async function changeMasterPassword(
       createdAt: secret.createdAt,
       updatedAt: Date.now(),
     };
-    await idbTransaction(db, STORE_SECRETS, "readwrite", (store) =>
-      store.put(record),
-    );
+    await writeSecret(record);
   }
 
   derivedKey = newKey;
@@ -434,14 +451,8 @@ export async function saveSecret(id: string, label: string, value: string): Prom
 
   const { encrypted, iv } = await encrypt(value, derivedKey);
 
-  const db = await getDatabase();
   // Check if record exists to preserve createdAt
-  const existing = await idbTransaction<SecureRecord | undefined>(
-    db,
-    STORE_SECRETS,
-    "readonly",
-    (store) => store.get(id),
-  );
+  const existing = await readSecret(id);
 
   const record: SecureRecord = {
     id,
@@ -452,9 +463,7 @@ export async function saveSecret(id: string, label: string, value: string): Prom
     updatedAt: Date.now(),
   };
 
-  await idbTransaction(db, STORE_SECRETS, "readwrite", (store) =>
-    store.put(record),
-  );
+  await writeSecret(record);
 }
 
 /**
@@ -472,13 +481,7 @@ export async function getSecret(id: string): Promise<string | null> {
 
   resetInactivityTimer();
 
-  const db = await getDatabase();
-  const record = await idbTransaction<SecureRecord | undefined>(
-    db,
-    STORE_SECRETS,
-    "readonly",
-    (store) => store.get(id),
-  );
+  const record = await readSecret(id);
 
   if (!record) {
     return null;
@@ -496,13 +499,7 @@ export async function hasSecret(id: string): Promise<boolean> {
   const kc = desktopKeychain();
   if (kc) return (await kc.get(id)) !== null;
 
-  const db = await getDatabase();
-  const record = await idbTransaction<SecureRecord | undefined>(
-    db,
-    STORE_SECRETS,
-    "readonly",
-    (store) => store.get(id),
-  );
+  const record = await readSecret(id);
   return record !== undefined;
 }
 
@@ -519,24 +516,14 @@ export async function deleteSecret(id: string): Promise<void> {
     throw new Error("Session is locked");
   }
 
-  const db = await getDatabase();
-  await idbTransaction(db, STORE_SECRETS, "readwrite", (store) =>
-    store.delete(id),
-  );
+  await removeSecretRecord(id);
 }
 
 /**
  * List all stored secret metadata (without decrypted values).
  */
 export async function listSecrets(): Promise<Array<{ id: string; label: string; createdAt: number; updatedAt: number }>> {
-  const db = await getDatabase();
-  const records = await new Promise<SecureRecord[]>((resolve, reject) => {
-    const tx = db.transaction(STORE_SECRETS, "readonly");
-    const store = tx.objectStore(STORE_SECRETS);
-    const request = store.getAll();
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+  const records = await allSecretRecords();
 
   return records.map((r) => ({
     id: r.id,

@@ -32,6 +32,7 @@ import {
   removeLegacyTemplateFlags,
   refreshTemplateTargets,
 } from "./template-targets";
+import { isPersistenceDisabled, reportBlockedWrite } from "../storage/persistence-gate";
 
 const TEMPLATE_DB_NAME = "openreel-templates";
 const TEMPLATE_STORE_NAME = "templates";
@@ -1119,6 +1120,13 @@ export class TemplateEngine {
     if (this.db) return;
     if (this.opening) return this.opening;
 
+    if (isPersistenceDisabled()) {
+      // Persistence disabled: never open `openreel-templates` (opening it creates the database
+      // file); the built-in templates still load into memory.
+      this.loadBuiltinTemplates();
+      return;
+    }
+
     this.opening = new Promise<void>((resolve, reject) => {
       const request = indexedDB.open(TEMPLATE_DB_NAME, TEMPLATE_DB_VERSION);
 
@@ -1881,6 +1889,10 @@ export class TemplateEngine {
   ): Promise<void> {
     const signal = options.signal;
     signal?.throwIfAborted();
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-templates");
+      return;
+    }
     if (!this.db) await this.initialize();
     signal?.throwIfAborted();
     const saved = copySavedTemplate(template);
@@ -1938,6 +1950,11 @@ export class TemplateEngine {
 
     if (!this.db) await this.initialize();
 
+    if (isPersistenceDisabled()) {
+      const template = this.templates.get(id);
+      return template ? copySavedTemplate(template) : null;
+    }
+
     return new Promise((resolve, reject) => {
       const transaction = this.db!.transaction(
         [TEMPLATE_STORE_NAME],
@@ -1960,6 +1977,11 @@ export class TemplateEngine {
   async deleteTemplate(id: string): Promise<void> {
     if (id.startsWith("builtin-")) {
       throw new Error("Cannot delete built-in templates");
+    }
+
+    if (isPersistenceDisabled()) {
+      reportBlockedWrite("core-templates");
+      return;
     }
 
     if (!this.db) await this.initialize();
@@ -1986,6 +2008,10 @@ export class TemplateEngine {
   }
 
   async listTemplates(): Promise<TemplateSummary[]> {
+    if (isPersistenceDisabled()) {
+      return BUILTIN_TEMPLATES.map((template) => this.toSummary(template));
+    }
+
     if (!this.db) await this.initialize();
 
     return new Promise((resolve, reject) => {

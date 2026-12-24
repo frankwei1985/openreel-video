@@ -19,6 +19,7 @@ import {
 } from "../../shared/ipc-contract";
 import { handle } from "../ipc";
 import { withNativeDialog } from "../native-dialog-state";
+import { isPrivacyMode } from "../privacy-mode";
 import { copyIntoFolder } from "./copy-ingest";
 import { copyJobFollowUpInput } from "./follow-up";
 import { isReadableProxyPath, proxyOutDir, resolveIngestFolders } from "./folders";
@@ -57,6 +58,15 @@ function createFileStore(): ProxyQueueStore {
   };
 }
 
+/** Privacy mode: the queue lives in memory only — no file is written and nothing resumes after a restart. */
+function createMemoryStore(): ProxyQueueStore {
+  let jobs: ProxyJob[] = [];
+  return {
+    load: () => jobs.map((job) => ({ ...job })),
+    save: (next) => void (jobs = next.map((job) => ({ ...job }))),
+  };
+}
+
 let queue: ProxyQueue | null = null;
 
 function broadcast(channel: string, payload: unknown): void {
@@ -68,7 +78,7 @@ function broadcast(channel: string, payload: unknown): void {
 function getQueue(): ProxyQueue {
   if (queue) return queue;
   const created: ProxyQueue = new ProxyQueue({
-    store: createFileStore(),
+    store: isPrivacyMode() ? createMemoryStore() : createFileStore(),
     emit: (event) => broadcast(CHANNELS.ingestProxyEvent, event),
     run: (job, onProgress, signal) => (kindOfJob(job) === "copy" ? runCopyJob(job, onProgress, signal) : runProxyJob(job, onProgress, signal, created.getConcurrency())),
     // "Copy and create proxies": the proxy job is queued here, in the main process, so it survives a restart

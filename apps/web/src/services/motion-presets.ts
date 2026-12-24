@@ -1,3 +1,5 @@
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
+
 export type PresetCategory = "entrance" | "exit" | "emphasis" | "transition";
 
 type AnimatableProperty =
@@ -63,6 +65,11 @@ function openPresetDB(): Promise<IDBDatabase> {
 }
 
 async function loadUserPresetsFromDB(): Promise<MotionPreset[]> {
+  if (isPrivacyMode()) {
+    // Privacy mode: user presets are never persisted, so there is nothing to load and no database to open.
+    recordBlockedWrite("motion-presets");
+    return [];
+  }
   try {
     const db = await openPresetDB();
     return new Promise((resolve, reject) => {

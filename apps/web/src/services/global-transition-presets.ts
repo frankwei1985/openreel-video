@@ -4,6 +4,7 @@ import type { TransitionType } from "@openreel/core";
 import { getDefaultTransitionParams } from "@openreel/core";
 import { createTransitionPreset, type TransitionPreset } from "@openreel/core/video/transition-presets";
 import { parseTransitionPresetFile, serializeTransitionPresets } from "@openreel/core/video/transition-preset-file";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 /**
  * The app-wide transition preset library: presets saved here are on every project in this browser profile (or
@@ -51,10 +52,24 @@ export function createIdbBackend(factory: IDBFactory | null = typeof indexedDB =
     }
   };
   return {
-    persistent: !!factory,
-    list: () => run<TransitionPreset[]>("readonly", (store) => store.getAll()),
-    put: async (preset) => void (await run("readwrite", (store) => store.put(preset))),
-    remove: async (id) => void (await run("readwrite", (store) => store.delete(id))),
+    // Privacy mode: nothing is written, so the library says so instead of losing presets quietly.
+    persistent: !!factory && !isPrivacyMode(),
+    list: async () =>
+      isPrivacyMode() ? [] : run<TransitionPreset[]>("readonly", (store) => store.getAll()),
+    put: async (preset) => {
+      if (isPrivacyMode()) {
+        recordBlockedWrite("transition-presets");
+        return;
+      }
+      void (await run("readwrite", (store) => store.put(preset)));
+    },
+    remove: async (id) => {
+      if (isPrivacyMode()) {
+        recordBlockedWrite("transition-presets");
+        return;
+      }
+      void (await run("readwrite", (store) => store.delete(id)));
+    },
   };
 }
 

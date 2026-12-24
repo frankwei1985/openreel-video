@@ -1,5 +1,6 @@
 /* global IDBValidKey */
 import { parseSourceTranscriptRecord, type SourceTranscriptRecord } from "@openreel/core";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
 
 /**
  * Cache of per-asset transcripts, keyed by media content hash and held in IndexedDB (`openreel-source-transcripts`),
@@ -33,6 +34,7 @@ const STORE = "transcripts";
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
 function openDb(): Promise<IDBDatabase | null> {
+  if (isPrivacyMode()) return Promise.resolve(null);
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve) => {
     if (typeof indexedDB === "undefined") return resolve(null);
@@ -64,6 +66,21 @@ async function run<T>(mode: IDBTransactionMode, make: (store: IDBObjectStore) =>
     }
   });
 }
+
+const memoryBackend = new MemoryTranscriptBackend();
+
+/** Privacy mode: transcripts live in memory for the session and `openreel-source-transcripts` is never opened. */
+const privacyBackend: TranscriptBackend = {
+  get: (key) => memoryBackend.get(key),
+  put: async (key, value) => {
+    recordBlockedWrite("source-transcripts");
+    await memoryBackend.put(key, value);
+  },
+  delete: async (key) => {
+    recordBlockedWrite("source-transcripts");
+    await memoryBackend.delete(key);
+  },
+};
 
 export const indexedDbBackend: TranscriptBackend = {
   get: (key) => run("readonly", (store) => store.get(key as IDBValidKey)),
@@ -116,6 +133,6 @@ export class SourceTranscriptStorage {
 
 let shared: SourceTranscriptStorage | null = null;
 export function getSourceTranscriptStorage(): SourceTranscriptStorage {
-  shared ??= new SourceTranscriptStorage();
+  shared ??= new SourceTranscriptStorage(isPrivacyMode() ? privacyBackend : indexedDbBackend);
   return shared;
 }

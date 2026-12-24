@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { MediaProbe } from "../ingest/probe-media";
+import { isPrivacyMode, privacyPath, privacyRootDir } from "../privacy-mode";
 import type { WatchExportPresetId } from "../../shared/watch-folders";
 
 /**
@@ -152,18 +153,36 @@ function runFfmpeg(ffmpeg: string, args: string[], durationSec: number | undefin
 }
 
 /**
+ * Privacy mode: rendered files never go to the output folder the user picked. They go to the temporary
+ * privacy root (deleted on exit), and a folder outside it is refused.
+ */
+function privacyOutputDir(dir: string): string {
+  if (!isPrivacyMode()) return dir;
+  const root = privacyRootDir();
+  if (root) {
+    const resolved = path.resolve(dir);
+    const rootResolved = path.resolve(root);
+    if (resolved === rootResolved || resolved.startsWith(rootResolved + path.sep)) return dir;
+  }
+  const fallback = privacyPath("watch-output");
+  if (!fallback) throw new Error("Privacy mode is on: rendered files cannot be written to the watch folder's output folder.");
+  return fallback;
+}
+
+/**
  * Renders one file. The output is written under a hidden temporary name and renamed when ffmpeg
  * finishes, so nothing downstream ever sees a half-written file. Hardware encoders fall back to libx264
  * once. Returns the final output path.
  */
 export async function renderMediaFile(request: RenderRequest, deps: RenderDeps): Promise<string> {
+  const outputDir = privacyOutputDir(request.outputDir);
   const probe = await deps.probe(request.src);
   const base = path.basename(request.src, path.extname(request.src));
-  await fs.promises.mkdir(request.outputDir, { recursive: true });
+  await fs.promises.mkdir(outputDir, { recursive: true });
   const encoder = await deps.videoEncoder();
   const plan = buildWatchRenderArgs(request.presetId, request.src, "<out>", probe, encoder);
-  const finalPath = uniquePath(request.outputDir, base, plan.ext);
-  const partial = path.join(request.outputDir, `.${path.basename(finalPath)}.${process.pid}.partial.${plan.ext}`);
+  const finalPath = uniquePath(outputDir, base, plan.ext);
+  const partial = path.join(outputDir, `.${path.basename(finalPath)}.${process.pid}.partial.${plan.ext}`);
   const argsFor = (enc: string): string[] => buildWatchRenderArgs(request.presetId, request.src, partial, probe, enc).args;
   try {
     try {
@@ -175,7 +194,7 @@ export async function renderMediaFile(request: RenderRequest, deps: RenderDeps):
     const stat = await fs.promises.stat(partial);
     if (stat.size === 0) throw new Error("ffmpeg produced an empty file.");
     // Never replace a file that appeared while rendering.
-    const target = fs.existsSync(finalPath) ? uniquePath(request.outputDir, base, plan.ext) : finalPath;
+    const target = fs.existsSync(finalPath) ? uniquePath(outputDir, base, plan.ext) : finalPath;
     await fs.promises.rename(partial, target);
     request.onProgress(1);
     return target;

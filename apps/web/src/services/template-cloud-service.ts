@@ -5,6 +5,8 @@ import type {
 } from "@openreel/core";
 
 import { OPENREEL_CLOUD_URL } from "../config/api-endpoints";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
+import { translateNow } from "@openreel/i18n/translate";
 
 const CLOUD_API_URL = OPENREEL_CLOUD_URL;
 
@@ -51,6 +53,15 @@ export class TemplateCloudService {
     template: Template,
     options: { signal?: AbortSignal } = {},
   ): Promise<{ success: boolean; error?: string }> {
+    if (isPrivacyMode()) {
+      recordBlockedWrite("template-publish");
+      return {
+        success: false,
+        error: translateNow(
+          "Publishing templates to the cloud is unavailable in privacy mode.",
+        ),
+      };
+    }
     try {
       // Cloud templates carry edits and relinkable references; original bytes stay local.
       const content = template.projectContent;

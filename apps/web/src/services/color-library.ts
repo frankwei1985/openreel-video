@@ -3,6 +3,7 @@
  * outside any project so entries are reusable across projects.
  */
 import type { LutLibraryEntry, SavedLook } from "@openreel/core";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 const DB_NAME = "openreel-color-library";
 const DB_VERSION = 1;
@@ -48,6 +49,7 @@ function byNewest<T extends { createdAt: number }>(items: T[]): T[] {
 }
 
 export async function listLutEntries(): Promise<LutLibraryEntry[]> {
+  if (isPrivacyMode()) return [];
   try {
     return byNewest(await run<LutLibraryEntry[]>(LUT_STORE, "readonly", (s) => s.getAll()));
   } catch {
@@ -56,14 +58,23 @@ export async function listLutEntries(): Promise<LutLibraryEntry[]> {
 }
 
 export async function saveLutEntry(entry: LutLibraryEntry): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("color-library");
+    return;
+  }
   await run(LUT_STORE, "readwrite", (s) => s.put(entry));
 }
 
 export async function deleteLutEntry(id: string): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("color-library");
+    return;
+  }
   await run(LUT_STORE, "readwrite", (s) => s.delete(id));
 }
 
 export async function listLooks(): Promise<SavedLook[]> {
+  if (isPrivacyMode()) return [];
   try {
     return byNewest(await run<SavedLook[]>(LOOK_STORE, "readonly", (s) => s.getAll()));
   } catch {
@@ -72,9 +83,17 @@ export async function listLooks(): Promise<SavedLook[]> {
 }
 
 export async function saveLookEntry(look: SavedLook): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("color-library");
+    return;
+  }
   await run(LOOK_STORE, "readwrite", (s) => s.put(look));
 }
 
 export async function deleteLookEntry(id: string): Promise<void> {
+  if (isPrivacyMode()) {
+    recordBlockedWrite("color-library");
+    return;
+  }
   await run(LOOK_STORE, "readwrite", (s) => s.delete(id));
 }

@@ -10,6 +10,7 @@ import {
   type DesktopProxyProfile,
   type ProxyPresetEntry,
 } from "@openreel/core";
+import { safeLocalStorage } from "./safe-storage";
 
 /**
  * The user's own proxy presets, kept in app settings (the browser storage of this install, like the other
@@ -37,7 +38,7 @@ export function writeStoredPresets(presets: readonly ProxyPresetEntry[], storage
 
 function safeStorage(): Storage | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    return typeof localStorage === "undefined" ? null : safeLocalStorage;
   } catch {
     return null;
   }

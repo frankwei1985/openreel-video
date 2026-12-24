@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { DesktopIngestConfig, DesktopProxyProfile } from "../../../../../packages/core/src/types/project";
+import { isPrivacyMode, privacyPath, privacyRootDir } from "../privacy-mode";
 
 export interface IngestFolders {
   /** Folder holding the project file (or the app-data folder of an unsaved project). */
@@ -31,6 +32,18 @@ export function resolveIngestFolders(args: {
   const safeId = args.projectId.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64) || "project";
   const projectSaved = Boolean(args.projectPath);
   const projectDir = args.projectPath ? path.dirname(path.resolve(args.projectPath)) : path.join(args.userDataDir, "Ingest", safeId);
+  // Privacy mode: no copy and no proxy may be written beside the project or into the app's data folder.
+  // Everything goes to a per-project folder in the temporary privacy root, which is deleted on exit, and
+  // the project's own proxy / media folder settings are ignored.
+  const privacyDir = privacyPath("Ingest", safeId);
+  if (privacyDir) {
+    return {
+      projectDir: projectSaved ? projectDir : privacyDir,
+      proxyDir: path.join(privacyDir, "Proxies"),
+      mediaDir: path.join(privacyDir, "Media"),
+      projectSaved,
+    };
+  }
   return {
     projectDir,
     proxyDir: resolveConfigured(projectDir, args.config?.proxyFolder, "Proxies"),
@@ -40,10 +53,28 @@ export function resolveIngestFolders(args: {
 }
 
 /**
+ * Privacy mode: copies and proxies may only be written inside the temporary privacy root. A folder beside
+ * the project, next to the media or named by a preset is a user folder, so writing there is refused.
+ */
+export function assertPrivacyWritable(dir: string, what: string): void {
+  if (!isPrivacyMode()) return;
+  const root = privacyRootDir();
+  const resolved = path.resolve(dir);
+  if (root) {
+    const rootResolved = path.resolve(root);
+    if (resolved === rootResolved || resolved.startsWith(rootResolved + path.sep)) return;
+  }
+  throw new Error(`Privacy mode is on: ${what} cannot be written outside the temporary session folder.`);
+}
+
+/**
  * Where one proxy is written: the project's Proxies folder (the default), a "Proxies" folder next to the media
  * file, or a folder the preset names. A relative custom folder is taken relative to the project folder.
  */
 export function proxyOutDir(profile: DesktopProxyProfile, projectProxyDir: string, srcPath: string, projectDir?: string): string {
+  // Privacy mode: "next to the media" and custom folders are user folders, so every proxy goes to the
+  // project's Proxies folder (itself inside the privacy root).
+  if (privacyRootDir()) return projectProxyDir;
   const dest = profile.destination;
   if (dest?.mode === "media") return path.join(path.dirname(path.resolve(srcPath)), "Proxies");
   if (dest?.mode === "custom" && dest.folder?.trim()) {

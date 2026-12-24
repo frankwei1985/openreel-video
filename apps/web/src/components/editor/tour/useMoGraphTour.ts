@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
 import { MOGRAPH_TOUR_STEPS, MOGRAPH_TOUR_KEY } from "./mograph-tour-steps";
+import { safeSetItem } from "../../../services/safe-storage";
 
 interface MoGraphTourState {
   isActive: boolean;
@@ -79,7 +80,7 @@ export function useMoGraphTour() {
 
   const next = useCallback(() => {
     if (isLastStep) {
-      localStorage.setItem(MOGRAPH_TOUR_KEY, "true");
+      safeSetItem(MOGRAPH_TOUR_KEY, "true");
       setTourState({ isActive: false });
     } else {
       setTourState({ currentStep: state.currentStep + 1 });
@@ -93,7 +94,7 @@ export function useMoGraphTour() {
   }, [isFirstStep, state.currentStep]);
 
   const skip = useCallback(() => {
-    localStorage.setItem(MOGRAPH_TOUR_KEY, "true");
+    safeSetItem(MOGRAPH_TOUR_KEY, "true");
     setTourState({ isActive: false });
   }, []);
 

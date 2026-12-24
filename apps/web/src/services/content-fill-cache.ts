@@ -1,5 +1,6 @@
 import { registerRemovalAnalysis, setRemovalAnalysisLoader } from "@openreel/core/video/content-aware-fill/registry";
 import type { RemovalAnalysis } from "@openreel/core/video/content-aware-fill/types";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 
 /**
  * The Remove Object analysis cache on disk (IndexedDB), per clip and analysis key. The project file only holds the
@@ -13,7 +14,7 @@ const KEEP = 12;
 interface Row { id: string; savedAt: number; analysis: RemovalAnalysis }
 
 function open(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (typeof indexedDB === "undefined" || isPrivacyMode()) return Promise.resolve(null);
   return new Promise((resolve) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => { request.result.createObjectStore(STORE, { keyPath: "id" }); };
@@ -26,6 +27,11 @@ const done = (tx: IDBTransaction): Promise<void> => new Promise((resolve) => { t
 
 export async function saveRemovalAnalysis(clipId: string, analysis: RemovalAnalysis): Promise<void> {
   registerRemovalAnalysis(clipId, analysis);
+  if (isPrivacyMode()) {
+    // Privacy mode: the analysis stays in the in-memory registry for this session; `openreel-content-fill` is never opened.
+    recordBlockedWrite("content-fill");
+    return;
+  }
   const db = await open();
   if (!db) return;
   try {
@@ -46,6 +52,7 @@ export async function saveRemovalAnalysis(clipId: string, analysis: RemovalAnaly
 }
 
 export async function loadRemovalAnalysis(clipId: string, key: string): Promise<RemovalAnalysis | null> {
+  if (isPrivacyMode()) return null;
   const db = await open();
   if (!db) return null;
   try {

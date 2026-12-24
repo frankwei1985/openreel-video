@@ -36,6 +36,7 @@ import { ocioSettingsKey } from "../color/ocio/settings";
 import type { OcioPipelineParts } from "../color/ocio/runtime";
 import { isHdrTransitionKind, planHdrTransition } from "./hdr-transition";
 import { getNativeFrameCodes } from "../media/native-frame-source";
+import { createMediaSource } from "../media/media-source";
 import {
   createHdrCompositor,
   exportPayload,
@@ -567,8 +568,8 @@ export class VideoEngine {
 
   private async firstVideoTimestamp(blob: Blob): Promise<number> {
     if (!this.mediabunny) return 0;
-    const { Input, ALL_FORMATS, BlobSource } = this.mediabunny;
-    const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    const { Input, ALL_FORMATS } = this.mediabunny;
+    const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
     try {
       const track = await input.getPrimaryVideoTrack();
       return track ? await track.getFirstTimestamp() : 0;
@@ -4676,11 +4677,11 @@ export class VideoEngine {
 
     this.ensureInitialized();
 
-    const { Input, ALL_FORMATS, BlobSource, VideoSampleSink } =
+    const { Input, ALL_FORMATS, VideoSampleSink } =
       this.mediabunny!;
 
     const input = new Input({
-      source: new BlobSource(mediaItem.blob),
+      source: createMediaSource(mediaItem.blob),
       formats: ALL_FORMATS,
     });
 
@@ -4730,14 +4731,14 @@ export class VideoEngine {
   ): Promise<OffscreenCanvas | null> {
     this.ensureInitialized();
 
-    const { Input, ALL_FORMATS, BlobSource, CanvasSink } = this.mediabunny!;
+    const { Input, ALL_FORMATS, CanvasSink } = this.mediabunny!;
 
     if (!mediaItem.blob) {
       return null;
     }
 
     const input = new Input({
-      source: new BlobSource(mediaItem.blob),
+      source: createMediaSource(mediaItem.blob),
       formats: ALL_FORMATS,
     });
 
@@ -5068,11 +5069,11 @@ export class VideoEngine {
       centerTime + this.cacheConfig.preloadAhead * frameDuration,
     );
 
-    const { Input, ALL_FORMATS, BlobSource, VideoSampleSink } =
+    const { Input, ALL_FORMATS, VideoSampleSink } =
       this.mediabunny!;
 
     const input = new Input({
-      source: new BlobSource(mediaItem.blob),
+      source: createMediaSource(mediaItem.blob),
       formats: ALL_FORMATS,
     });
 
@@ -5157,11 +5158,11 @@ export class VideoEngine {
   ): Promise<void> {
     this.ensureInitialized();
 
-    const { Input, ALL_FORMATS, BlobSource, VideoSampleSink } =
+    const { Input, ALL_FORMATS, VideoSampleSink } =
       this.mediabunny!;
 
     const input = new Input({
-      source: new BlobSource(media),
+      source: createMediaSource(media),
       formats: ALL_FORMATS,
     });
 

@@ -1,4 +1,5 @@
 import { nativeMediaAvailable } from "./native-media-bridge";
+import { createMediaSource } from "./media-source";
 
 /**
  * Decodes one audio track of a media file straight into a single AudioBuffer by streaming it through
@@ -30,8 +31,8 @@ export async function decodeAudioBufferStreaming(
   if (nativeMediaAvailable()) return { status: "unsupported" };
   let input: { [Symbol.dispose]?: () => void } | null = null;
   try {
-    const { Input, ALL_FORMATS, BlobSource, AudioSampleSink } = await import("mediabunny");
-    const opened = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    const { Input, ALL_FORMATS, AudioSampleSink } = await import("mediabunny");
+    const opened = new Input({ source: createMediaSource(file), formats: ALL_FORMATS });
     input = opened as unknown as { [Symbol.dispose]?: () => void };
     const tracks = await opened.getAudioTracks();
     const track = tracks[audioTrackIndex];

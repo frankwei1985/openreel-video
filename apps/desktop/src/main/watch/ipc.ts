@@ -15,13 +15,14 @@ import {
 } from "../../shared/watch-folders";
 import { handle } from "../ipc";
 import { withNativeDialog } from "../native-dialog-state";
+import { isPrivacyMode } from "../privacy-mode";
 import { getMcpPolicyStore } from "../mcp/policy";
 import { createWatchFolderToolCaller } from "../mcp/renderer-bridge";
 import { probeMediaFile } from "../ingest/probe-media";
 import { resolveFfmpegPath } from "../sidecar/ffmpeg-path";
 import { getBestH264Encoder, isHardwareEncoder } from "../sidecar/encoder-probe";
 import { ingestIntoOpenProject, renderProjectViaEditor } from "./editor-handlers";
-import { Ledger, createFileLedgerStore } from "./ledger";
+import { Ledger, createFileLedgerStore, createMemoryLedgerStore } from "./ledger";
 import { WatchFolderManager, type ConfigStore, type ManagerOptions } from "./manager";
 import { isWatchPresetId, renderMediaFile } from "./render";
 
@@ -74,6 +75,15 @@ export function createFileConfigStore(file: string): ConfigStore {
   };
 }
 
+/** Privacy mode: the folder list lives in memory only — nothing is written and nothing survives a restart. */
+export function createMemoryConfigStore(): ConfigStore {
+  let folders: WatchFolderConfig[] = [];
+  return {
+    load: () => folders.map((folder) => ({ ...folder })),
+    save: (next) => void (folders = next.map((folder) => ({ ...folder }))),
+  };
+}
+
 let manager: WatchFolderManager | null = null;
 let ledger: Ledger | null = null;
 
@@ -93,10 +103,12 @@ function optionsFromEnv(): Partial<ManagerOptions> {
 function getManager(): WatchFolderManager {
   if (manager) return manager;
   const userData = app.getPath("userData");
-  ledger = new Ledger(createFileLedgerStore(path.join(userData, "watch-folders-ledger.json")));
+  // Privacy mode: neither the folder list nor the ledger (file names and content fingerprints) is written.
+  const privacy = isPrivacyMode();
+  ledger = new Ledger(privacy ? createMemoryLedgerStore() : createFileLedgerStore(path.join(userData, "watch-folders-ledger.json")));
   const caller = createWatchFolderToolCaller();
   manager = new WatchFolderManager({
-    configStore: createFileConfigStore(path.join(userData, "watch-folders.json")),
+    configStore: privacy ? createMemoryConfigStore() : createFileConfigStore(path.join(userData, "watch-folders.json")),
     ledger,
     emit: broadcast,
     onRoots: (roots) => getMcpPolicyStore().setWatchRoots(roots),

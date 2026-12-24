@@ -15,6 +15,9 @@ export const OPENREEL_CLOUD_URL = isDev
 /** Media shares use a public Pages route while the API domain is being restored. */
 export const SHARE_API_URL = isDev ? OPENREEL_CLOUD_URL : "https://openreel-3pq.pages.dev/api";
 
+/** Object-storage media vault (multipart upload + Range reads). */
+export const MEDIA_VAULT_URL = `${OPENREEL_CLOUD_URL}/v1/media`;
+
 /**
  * Third-party API base URLs.
  * These are used by the api-proxy service in dev mode (direct calls)

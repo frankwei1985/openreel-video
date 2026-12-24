@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isPrivacyMode, recordBlockedWrite } from "../../../services/privacy-mode";
 
 const CUSTOM_FONT_EVENT = "openreel:custom-fonts-updated";
 
@@ -105,7 +106,7 @@ function toUniqueFontFamily(baseFamily: string) {
 
 function openFontsDB(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") {
+    if (typeof indexedDB === "undefined" || isPrivacyMode()) {
       resolve(null);
       return;
     }
@@ -122,6 +123,11 @@ function openFontsDB(): Promise<IDBDatabase | null> {
 }
 
 async function persistFont(family: string, data: ArrayBuffer): Promise<void> {
+  if (isPrivacyMode()) {
+    // Privacy mode: the font stays usable for this session only; `openreel-custom-fonts` is never opened.
+    recordBlockedWrite("custom-fonts");
+    return;
+  }
   const db = await openFontsDB();
   if (!db) return;
   await new Promise<void>((resolve) => {

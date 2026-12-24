@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import { droppedFrameLevel } from "@openreel/core";
+import { safeLocalStorage } from "../../../services/safe-storage";
 
 /** Per-viewer preference: Premiere's "Show Dropped Frame Indicator". On by default, like Premiere. */
 interface DroppedFrameIndicatorPrefs {
@@ -16,6 +17,7 @@ export const useDroppedFrameIndicatorPrefs = create<DroppedFrameIndicatorPrefs>(
     }),
     {
       name: "openreel-dropped-frame-indicator",
+      storage: createJSONStorage(() => safeLocalStorage),
       partialize: (state) => ({ enabled: state.enabled }),
     },
   ),

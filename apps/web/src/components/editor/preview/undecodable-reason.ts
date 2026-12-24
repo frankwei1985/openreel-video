@@ -4,6 +4,8 @@
  * desktop app decodes these directly, so this only matters on the web.
  */
 
+import { createMediaSource } from "@openreel/core/media/media-source";
+
 const KNOWN_CODEC_LABELS: Array<[RegExp, string]> = [
   [/prores|apc[nohs]|ap4[hx]/i, "ProRes"],
   [/dnx/i, "DNxHD/DNxHR"],
@@ -29,8 +31,8 @@ export function undecodableMessage(label: string, desktop: boolean): string {
 /** The explanation for a Blob whose video track exists but cannot be decoded here; null when decoding is fine. */
 export async function explainUndecodableVideo(blob: Blob, desktop: boolean): Promise<string | null> {
   try {
-    const { Input, ALL_FORMATS, BlobSource } = await import("mediabunny");
-    const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    const { Input, ALL_FORMATS } = await import("mediabunny");
+    const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
     try {
       const track = await input.getPrimaryVideoTrack();
       if (!track) return null;

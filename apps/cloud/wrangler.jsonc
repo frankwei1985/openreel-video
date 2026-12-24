@@ -27,6 +27,10 @@
     {
       "binding": "CRASHES_BUCKET",
       "bucket_name": "openreel-crashes"
+    },
+    {
+      "binding": "MEDIA_BUCKET",
+      "bucket_name": "openreel-media"
     }
   ],
   "durable_objects": {

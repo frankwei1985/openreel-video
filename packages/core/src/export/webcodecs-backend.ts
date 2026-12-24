@@ -21,6 +21,7 @@ import { CHAN_TAG_MPEG_5_1_A } from "./surround-export";
 import { reorderChannels, resolveAacSurroundOrder } from "./aac-surround-order";
 import { trackHasAudioItems } from "../timeline/timeline-items";
 import { planEmbeddedCaptions, subtitlesForRange } from "../captions/caption-export";
+import { createMediaSource } from "../media/media-source";
 
 type MediaBunnyModule = typeof import("mediabunny");
 type AudioBufferSourceInstance = InstanceType<MediaBunnyModule["AudioBufferSource"]>;
@@ -668,8 +669,8 @@ export class WebCodecsBackend implements EncoderBackend {
   }
 
   private async copyRun(source: Blob, start: number, end: number, outputStart: number): Promise<number> {
-    const { Input, BlobSource, ALL_FORMATS, EncodedPacketSink, EncodedPacket } = this.mediabunny;
-    const input = new Input({ source: new BlobSource(source), formats: ALL_FORMATS });
+    const { Input, ALL_FORMATS, EncodedPacketSink, EncodedPacket } = this.mediabunny;
+    const input = new Input({ source: createMediaSource(source), formats: ALL_FORMATS });
     try {
       const track = await input.getPrimaryVideoTrack();
       const config = track ? await track.getDecoderConfig() : null;

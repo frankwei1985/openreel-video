@@ -1,3 +1,4 @@
+import { createMediaSource } from "@openreel/core/media/media-source";
 import { ScrubFrameCache, blobIdentity } from "./scrub-frame-cache";
 
 /** HTMLMediaElement.HAVE_CURRENT_DATA: the current frame is decoded and drawable. */
@@ -65,8 +66,8 @@ export async function captureNativeVideoFrame(
 }
 
 async function openVideoSource(blob: Blob) {
-  const { Input, ALL_FORMATS, BlobSource, CanvasSink } = await import("mediabunny");
-  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
+  const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   const close = () => input[Symbol.dispose]?.();
   try {
     const track = await input.getPrimaryVideoTrack();

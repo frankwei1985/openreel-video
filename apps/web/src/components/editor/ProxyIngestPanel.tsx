@@ -22,6 +22,7 @@ import {
   type ProxyDisplayState,
 } from "@openreel/core";
 import { useIngestPresetsStore } from "../../services/ingest-presets-store";
+import { safeGetItem, safeSetItem } from "../../services/safe-storage";
 import { CreateProxiesDialog } from "./CreateProxiesDialog";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
@@ -69,7 +70,7 @@ const presetEntries = (desktop: boolean): Array<[string, string]> => INGEST_MODE
 const PATTERN_KEY = "openreel:proxy-attach-pattern";
 const readPattern = (): string => {
   try {
-    return localStorage.getItem(PATTERN_KEY) ?? "";
+    return safeGetItem(PATTERN_KEY) ?? "";
   } catch {
     return "";
   }
@@ -180,7 +181,7 @@ export const ProxyIngestPanel: React.FC = () => {
   const matched = presetMatchingProfile(userPresets, profile, ingestConfig?.proxyPresetId);
   const attachRelink = (): void => {
     try {
-      localStorage.setItem(PATTERN_KEY, pattern);
+      safeSetItem(PATTERN_KEY, pattern);
     } catch {
       // The pattern is only remembered for this session.
     }

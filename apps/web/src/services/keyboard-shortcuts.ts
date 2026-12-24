@@ -1,4 +1,5 @@
 import { hasEditorFieldDraft } from "./editor-field-drafts";
+import { safeGetItem, safeSetItem } from "./safe-storage";
 export type ShortcutCategory =
   | "playback"
   | "editing"
@@ -1272,7 +1273,7 @@ class KeyboardShortcutsManager {
   private loadShortcuts(): void {
     let customizations: Record<string, unknown> = {};
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = safeGetItem(STORAGE_KEY);
       const parsed: unknown = saved ? JSON.parse(saved) : {};
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         customizations = parsed as Record<string, unknown>;
@@ -1294,7 +1295,7 @@ class KeyboardShortcutsManager {
 
   private loadPreset(): void {
     try {
-      const saved = localStorage.getItem(PRESET_KEY);
+      const saved = safeGetItem(PRESET_KEY);
       if (PRESETS.some((preset) => preset.id === saved)) this.activePreset = saved!;
     } catch { /* In-memory shortcuts still work when storage is unavailable. */ }
   }
@@ -1307,13 +1308,13 @@ class KeyboardShortcutsManager {
       }
     });
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(customizations));
+      safeSetItem(STORAGE_KEY, JSON.stringify(customizations));
     } catch { /* Keep the customization active for this session. */ }
   }
 
   private savePreset(): void {
     try {
-      localStorage.setItem(PRESET_KEY, this.activePreset);
+      safeSetItem(PRESET_KEY, this.activePreset);
     } catch { /* Keep the preset active for this session. */ }
   }
 

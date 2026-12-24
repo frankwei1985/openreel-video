@@ -5,6 +5,7 @@ import {
   type MediaColumnId,
   type SortDirection,
 } from "@openreel/core";
+import { safeGetItem, safeSetItem } from "../services/safe-storage";
 
 /**
  * Project (media) panel view state: current bin, grid/list, sort, search and
@@ -37,7 +38,7 @@ const DEFAULT_PREFS: Prefs = {
 
 function loadPrefs(): Prefs {
   try {
-    const raw = localStorage.getItem(PREFS_KEY);
+    const raw = safeGetItem(PREFS_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<Prefs>;
     const columns = Array.isArray(parsed.columns)
@@ -60,7 +61,7 @@ function loadPrefs(): Prefs {
 
 function savePrefs(prefs: Prefs): void {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    safeSetItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     /* storage unavailable: preferences just do not persist */
   }

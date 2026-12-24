@@ -7,6 +7,7 @@ import { calculateProjectDuration } from "@openreel/core/timeline/project-durati
 import { useTimelineStore } from "../../stores/timeline-store";
 import { useEngineStore } from "../../stores/engine-store";
 import { createEmptyProject } from "../../stores/project/project-helpers";
+import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
 
 function sourceProject(project: Project, mediaId: string): Project {
   const media = project.mediaLibrary.items.find(item => item.id === mediaId);
@@ -105,7 +106,12 @@ export async function inspectFrames(input: Project, request: FrameRequest, signa
   if (!engine) throw new Error("The video engine is still loading");
   const reference = request.compareEffects ? bypass(project) : null;
   const footer = times.length > 1 || reference ? 22 : 0;
-  const sheet = request.includeImage === false ? null : canvas(columns * width, rows * (height + footer));
+  // Privacy mode: frame pixels must never leave this machine, so no contact sheet is composed and no
+  // base64 image is attached to the tool result the model receives. Numeric samples still apply.
+  const wantsImage = request.includeImage !== false;
+  const privacy = isPrivacyMode();
+  if (privacy && wantsImage) recordBlockedWrite("ai-frames");
+  const sheet = wantsImage && !privacy ? canvas(columns * width, rows * (height + footer)) : null;
   const scratch = canvas(32, 18, true);
   const samples = [];
   let previous: Uint8ClampedArray | undefined;

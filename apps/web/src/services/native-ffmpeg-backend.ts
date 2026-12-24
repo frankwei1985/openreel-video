@@ -33,6 +33,7 @@ import type {
 } from "@openreel/core";
 import type { GpuFrameReader, GpuReadbackTicket } from "@openreel/core/video/gpu-frame-readback";
 import { NativeSourceFiles } from "./native-source-staging";
+import { safeGetItem } from "./safe-storage";
 
 /** Settings for which the pipe may carry GPU-converted 4:2:0 instead of RGBA (H.264 / H.265, plain SDR, one pass, even size). */
 export function yuvInputEligible(settings: VideoExportSettings): boolean {
@@ -44,7 +45,7 @@ export function yuvInputEligible(settings: VideoExportSettings): boolean {
   // The GPU converter misses the 45 dB release target on noisy H.264 footage.
   // Keep FFmpeg's conversion for normal exports, including parallel segments.
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem("openreel-yuv-input") === "on";
+    return typeof localStorage !== "undefined" && safeGetItem("openreel-yuv-input") === "on";
   } catch {
     return false;
   }
@@ -73,7 +74,7 @@ const GPU_READBACK_DEPTH = 4;
 /** `localStorage["openreel-gpu-readback"] = "off"` keeps the CPU (getImageData) readback, for A/B runs and as an escape hatch. */
 function gpuReadbackSwitchedOff(): boolean {
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem("openreel-gpu-readback") === "off";
+    return typeof localStorage !== "undefined" && safeGetItem("openreel-gpu-readback") === "off";
   } catch {
     return false;
   }

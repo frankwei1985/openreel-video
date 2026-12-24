@@ -5,6 +5,7 @@ import path from "node:path";
 import { desktopPreviewTwinName, profileHasBurnIn } from "../../../../../packages/core/src/media/desktop-ingest";
 import { isIntermediateProxyCodec } from "../../../../../packages/core/src/media/proxy-presets";
 import { resolveFfmpegPath } from "../sidecar/ffmpeg-path";
+import { assertPrivacyWritable } from "./folders";
 import { buildProxyArgs, parseProgressSeconds } from "./proxy-args";
 import { probeMediaFile } from "./probe-media";
 import type { ProxyJob, ProxyJobResult } from "./proxy-queue";
@@ -122,6 +123,8 @@ export async function runProxyJob(
   signal: AbortSignal,
   concurrency = 1,
 ): Promise<ProxyJobResult> {
+  // Privacy mode: a proxy may only be written inside the temporary privacy root.
+  assertPrivacyWritable(job.outDir, "a proxy");
   const srcStat = await fs.stat(job.srcPath).catch(() => null);
   if (!srcStat?.isFile()) throw new Error("The full-resolution file is missing, so the proxy cannot be built.");
   const probe = await probeMediaFile(job.srcPath, signal);

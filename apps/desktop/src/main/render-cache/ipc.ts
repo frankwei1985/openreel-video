@@ -14,9 +14,11 @@ import {
 } from "../../shared/render-cache";
 import { handle } from "../ipc";
 import { withNativeDialog } from "../native-dialog-state";
+import { privacyPath } from "../privacy-mode";
 import { RenderCacheDisk } from "./disk-store";
 import { nativeT } from "../language-state";
 import {
+  DEFAULT_RENDER_CACHE_SETTINGS,
   freeBytes,
   isAcceptableScratchDir,
   loadRenderCacheSettings,
@@ -44,9 +46,26 @@ function defaultScratchDir(): string {
   return path.join(app.getPath("userData"), "render-cache");
 }
 
+/**
+ * Privacy mode: every frame file goes to a folder inside the temporary privacy root (deleted on exit) and
+ * the settings file is never read or written, so a scratch disk the user picked is ignored.
+ */
+function forcedScratchDir(): string | null {
+  return privacyPath("render-cache");
+}
+
 function current(): StoredRenderCacheSettings {
+  const forced = forcedScratchDir();
+  if (forced) return { ...(settings ?? DEFAULT_RENDER_CACHE_SETTINGS), scratchDir: forced };
   if (!settings) settings = loadRenderCacheSettings(settingsFile());
   return settings;
+}
+
+/** Keeps the settings for this session; in privacy mode nothing is written to disk. */
+function remember(next: StoredRenderCacheSettings): void {
+  const forced = forcedScratchDir();
+  settings = forced ? { ...next, scratchDir: forced } : next;
+  if (!forced) saveRenderCacheSettings(settingsFile(), settings);
 }
 
 function store(): RenderCacheDisk {
@@ -57,7 +76,8 @@ function store(): RenderCacheDisk {
 async function view(): Promise<RenderCacheSettings> {
   const s = current();
   const scratchDir = s.scratchDir ?? defaultScratchDir();
-  return { scratchDir, isDefault: s.scratchDir === null, capBytes: s.capBytes, freeBytes: await freeBytes(scratchDir) };
+  // In privacy mode the folder is not the default one but cannot be changed either, so it is reported as fixed.
+  return { scratchDir, isDefault: s.scratchDir === null || forcedScratchDir() !== null, capBytes: s.capBytes, freeBytes: await freeBytes(scratchDir) };
 }
 
 function maybeTrim(force = false): void {
@@ -103,6 +123,10 @@ export async function restoreBundledRenderCache(projectFilePath: string): Promis
 export function registerRenderCacheIpc(): void {
   handle(CHANNELS.renderCacheGetSettings, renderCacheProjectArgsSchema.partial().optional(), () => view());
   handle(CHANNELS.renderCachePickScratch, renderCacheProjectArgsSchema.partial().optional(), async () => {
+    // Privacy mode: render files must stay in the temporary folder, so no scratch disk can be chosen.
+    if (forcedScratchDir()) {
+      return { changed: false, error: "Privacy mode is on: render files stay in a temporary folder that is deleted when the app quits.", settings: await view() };
+    }
     const picked = await withNativeDialog(() =>
       dialog.showOpenDialog({
         title: nativeT("Choose the scratch disk folder for render files"),
@@ -123,14 +147,14 @@ export function registerRenderCacheIpc(): void {
     return { changed: true, error: null as string | null, settings: await view() };
   });
   handle(CHANNELS.renderCacheResetScratch, renderCacheProjectArgsSchema.partial().optional(), async () => {
+    if (forcedScratchDir()) return view();
     settings = { ...current(), scratchDir: null };
     saveRenderCacheSettings(settingsFile(), settings);
     disk = new RenderCacheDisk(defaultScratchDir());
     return view();
   });
   handle(CHANNELS.renderCacheSetCap, renderCacheSetCapArgsSchema, async ({ capBytes }) => {
-    settings = { ...current(), capBytes };
-    saveRenderCacheSettings(settingsFile(), settings);
+    remember({ ...current(), capBytes });
     maybeTrim(true);
     return view();
   });

@@ -16,6 +16,7 @@ import {
   webRootNames,
 } from "../../services/media-browser";
 import { toast } from "../../stores/notification-store";
+import { safeGetItem } from "../../services/safe-storage";
 import { useT } from "@openreel/i18n/react";
 import { translateNow } from "@openreel/i18n/translate";
 
@@ -132,7 +133,7 @@ export function MediaBrowserPanel() {
       if (!useMediaBrowserStore.getState().path) {
         let last: string | null = null;
         try {
-          last = (JSON.parse(localStorage.getItem("openreel-media-browser") ?? "{}") as { lastPath?: string }).lastPath ?? null;
+          last = (JSON.parse(safeGetItem("openreel-media-browser") ?? "{}") as { lastPath?: string }).lastPath ?? null;
         } catch {
           last = null;
         }

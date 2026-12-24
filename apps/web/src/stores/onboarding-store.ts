@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { safeLocalStorage } from "../services/safe-storage";
 import type { OpenReelOnboardingMirror } from "../types/global";
 
 /**
@@ -123,7 +124,7 @@ function sanitizePersisted(raw: unknown): Partial<OnboardingState> | null {
 
 function safeGetItem(key: string): string | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage.getItem(key);
+    return typeof localStorage === "undefined" ? null : safeLocalStorage.getItem(key);
   } catch {
     return null;
   }
@@ -162,14 +163,14 @@ const safeStorage: StateStorage = {
       // fall through and write
     }
     try {
-      localStorage.setItem(name, value);
+      safeLocalStorage.setItem(name, value);
     } catch {
       // storage blocked or full: keep going in memory
     }
   },
   removeItem: (name) => {
     try {
-      localStorage.removeItem(name);
+      safeLocalStorage.removeItem(name);
     } catch {
       // ignore
     }

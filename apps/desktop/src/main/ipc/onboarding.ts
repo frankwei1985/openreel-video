@@ -14,6 +14,7 @@ import {
 } from "../../shared/onboarding";
 import { withNativeDialog } from "../native-dialog-state";
 import { nativeT } from "../language-state";
+import { isPrivacyMode } from "../privacy-mode";
 
 /** Env vars whose presence (set and not "0"/"false") marks a perf, e2e, CI or agent-driven launch. */
 export const AUTOMATION_ENV_VARS = [
@@ -55,7 +56,11 @@ export function isAutomationLaunch(): boolean {
 const MIRROR_FILE = "onboarding.json";
 const mirrorPath = (): string => path.join(app.getPath("userData"), MIRROR_FILE);
 
+/** Privacy mode: the mirror is kept for this session only; onboarding.json is never read or written. */
+let memoryMirror: OnboardingMirror | null = null;
+
 export async function readOnboardingMirror(file = mirrorPath()): Promise<OnboardingMirror | null> {
+  if (isPrivacyMode()) return memoryMirror;
   try {
     const parsed = onboardingMirrorSchema.safeParse(JSON.parse(await fs.readFile(file, "utf8")));
     return parsed.success ? parsed.data : null;
@@ -67,6 +72,10 @@ export async function readOnboardingMirror(file = mirrorPath()): Promise<Onboard
 export async function writeOnboardingMirror(mirror: OnboardingMirror, file = mirrorPath()): Promise<void> {
   // Automation sessions hold an in-memory "skipped" that must never reach disk.
   if (mirror.skippedBy === "automation") return;
+  if (isPrivacyMode()) {
+    memoryMirror = mirror;
+    return;
+  }
   const tmp = `${file}.${randomUUID()}.tmp`;
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });

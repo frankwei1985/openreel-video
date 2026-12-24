@@ -69,6 +69,15 @@ export function createFileLedgerStore(file: string): LedgerStore {
   };
 }
 
+/** Privacy mode: nothing is written; duplicate detection lasts for this session only. */
+export function createMemoryLedgerStore(): LedgerStore {
+  let data: LedgerData = {};
+  return {
+    load: () => data,
+    save: (next) => void (data = next),
+  };
+}
+
 export class Ledger {
   private data: LedgerData;
   private timer: ReturnType<typeof setTimeout> | null = null;

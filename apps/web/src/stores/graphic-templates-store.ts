@@ -4,6 +4,7 @@ import {
   validateGraphicTemplate,
   type GraphicTemplate,
 } from "@openreel/core";
+import { safeGetItem, safeSetItem } from "../services/safe-storage";
 
 const STORAGE_KEY = "openreel-graphic-templates-v1";
 /** Stay well under the ~5 MB localStorage quota shared with the rest of the app. */
@@ -11,7 +12,7 @@ const MAX_STORED_CHARS = 3_000_000;
 
 function readStored(): GraphicTemplate[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeGetItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -28,7 +29,7 @@ function writeStored(templates: readonly GraphicTemplate[]): boolean {
   try {
     const text = JSON.stringify(templates);
     if (text.length > MAX_STORED_CHARS) return false;
-    localStorage.setItem(STORAGE_KEY, text);
+    safeSetItem(STORAGE_KEY, text);
     return true;
   } catch {
     return false;

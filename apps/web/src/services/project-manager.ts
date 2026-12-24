@@ -1,6 +1,7 @@
 import { assertCanWriteProject, trackProjectFile } from "./project-lock";
 import type { Project, ProjectSettings } from "@openreel/core";
 import { loadEngineModules } from "./lazy-engines";
+import { isPrivacyMode, recordBlockedWrite } from "./privacy-mode";
 import { v4 as uuidv4 } from "uuid";
 
 interface FilePickerAcceptType {
@@ -240,6 +241,11 @@ class ProjectManager {
   }
 
   async initialize(): Promise<void> {
+    if (isPrivacyMode()) {
+      // Privacy mode: never open `openreel-projects`, so the database file is not created.
+      recordBlockedWrite("recent-projects");
+      return;
+    }
     this.db = await this.openDatabase();
   }
 
@@ -628,6 +634,9 @@ class ProjectManager {
   }
 
   async getRecentProjects(): Promise<RecentProject[]> {
+    if (isPrivacyMode()) {
+      return [];
+    }
     if (!this.db) {
       await this.initialize();
     }
@@ -658,6 +667,10 @@ class ProjectManager {
     project: Project,
     fileHandle?: ProjectFileRef,
   ): Promise<void> {
+    if (isPrivacyMode()) {
+      recordBlockedWrite("recent-projects");
+      return;
+    }
     if (!this.db) return;
 
     const recentProject: RecentProject = {
@@ -685,6 +698,10 @@ class ProjectManager {
   }
 
   private async updateRecentTimestamp(id: string): Promise<void> {
+    if (isPrivacyMode()) {
+      recordBlockedWrite("recent-projects");
+      return;
+    }
     if (!this.db) return;
 
     return new Promise((resolve) => {
