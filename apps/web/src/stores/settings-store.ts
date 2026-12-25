@@ -91,6 +91,8 @@ interface SettingsState {
   agentDryRun: boolean;
   /** Allow the in-app assistant to send requested source and timeline images. */
   agentFrameImages: boolean;
+  /** Media vault: upload imported originals to object storage (privacy mode forces this on). */
+  objectStorageMedia: boolean;
 
   // Session-scoped API caches (cleared on session lock, not persisted)
   cachedElevenLabsVoices: Array<{ voice_id: string; name: string; category: string; labels: Record<string, string>; preview_url?: string }> | null;
@@ -114,6 +116,7 @@ interface SettingsState {
   setAgentAutoConfirm: (enabled: boolean) => void;
   setAgentDryRun: (enabled: boolean) => void;
   setAgentFrameImages: (enabled: boolean) => void;
+  setObjectStorageMedia: (enabled: boolean) => void;
   setDefaultAggregator: (provider: AggregatorProvider) => void;
   setElevenLabsModel: (model: string) => void;
   addFavoriteVoice: (voice: { voiceId: string; name: string; previewUrl?: string }) => void;
@@ -154,6 +157,7 @@ export const useSettingsStore = create<SettingsState>()(
         agentAutoConfirm: false,
         agentDryRun: false,
         agentFrameImages: true,
+        objectStorageMedia: false,
 
         cachedElevenLabsVoices: null,
         cachedElevenLabsModels: null,
@@ -190,6 +194,8 @@ export const useSettingsStore = create<SettingsState>()(
         setAgentAutoConfirm: (enabled: boolean) => set({ agentAutoConfirm: enabled }),
 
         setAgentFrameImages: (enabled: boolean) => set({ agentFrameImages: enabled }),
+
+        setObjectStorageMedia: (enabled: boolean) => set({ objectStorageMedia: enabled }),
 
         setAgentDryRun: (enabled: boolean) => set({ agentDryRun: enabled }),
 
@@ -310,6 +316,7 @@ export const useSettingsStore = create<SettingsState>()(
           agentAutoConfirm: state.agentAutoConfirm,
           agentDryRun: state.agentDryRun,
           agentFrameImages: state.agentFrameImages,
+          objectStorageMedia: state.objectStorageMedia,
         }),
       },
     ),

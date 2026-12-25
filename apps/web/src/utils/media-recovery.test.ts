@@ -78,6 +78,30 @@ describe("media recovery", () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
+  it("keeps object-storage media online without a local blob", async () => {
+    const createObjectURL = mockCreateObjectURL();
+    const item = mediaItem({
+      blob: {} as Blob,
+      remoteSource: {
+        kind: "remote",
+        key: "media/u/clip.png",
+        url: "https://vault.test/v1/media/object/media/u/clip.png",
+        version: "etag-1",
+        size: 5,
+        type: "image/png",
+        name: "clip.png",
+      },
+    });
+
+    const restored = await restoreMediaItem(item, undefined);
+
+    expect(restored.isPlaceholder).toBe(false);
+    expect(restored.blob).toBeNull();
+    expect(restored.remoteSource).toEqual(item.remoteSource);
+    expect(restored.thumbnailUrl).toBeNull();
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
   it("restores an IndexedDB blob instead of the serialized placeholder", async () => {
     const storedBlob = new Blob(["image"], { type: "image/png" });
     const createObjectURL = mockCreateObjectURL(

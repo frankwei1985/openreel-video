@@ -1,5 +1,6 @@
 import { applyCaptionBurnIn } from "../captions/caption-export";
 import type { Project } from "../types/project";
+import { hasMediaSource, mediaSourceOf } from "../types/media-source";
 import type {
   VideoExportSettings,
   AudioExportSettings,
@@ -453,7 +454,7 @@ export class ExportEngine {
             (m) => m.id === clip.mediaId,
           );
           if (
-            mediaItem?.blob &&
+            mediaItem && hasMediaSource(mediaItem) &&
             getMediaItemCapabilities(mediaItem).visual &&
             mediaItem.type === "video" &&
             !videoMediaIds.includes(mediaItem.id)
@@ -462,7 +463,7 @@ export class ExportEngine {
             try {
               await mediaEngine.createExportDecoder(
                 mediaItem.id,
-                mediaItem.blob,
+                mediaSourceOf(mediaItem)!,
                 fullSettings.width,
               );
             } catch (error) {

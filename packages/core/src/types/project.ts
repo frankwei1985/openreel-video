@@ -25,6 +25,7 @@ import type { MotionShaderDef } from "../motion/shaders/types";
 import type { CreationProjectState } from "../creation";
 import type { GraphicInstance } from "../graphic-templates/types";
 import type { LinkedComposition } from "../linked-comps/types";
+import type { MediaSourceRef } from "./media-source";
 
 /**
  * Sequence working colour space. Rec.709 (the default and the only behaviour
@@ -287,6 +288,11 @@ export interface MediaItem {
   readonly type: "video" | "audio" | "image";
   readonly fileHandle: FileSystemFileHandle | null;
   readonly blob: Blob | null;
+  /**
+   * Object-storage reference when the original media lives in the media vault. Present = the remote
+   * object is the source of truth; readers use `mediaSourceOf(item)` / `hasMediaSource(item)`.
+   */
+  readonly remoteSource?: MediaSourceRef;
   readonly metadata: MediaMetadata;
   readonly thumbnailUrl: string | null;
   readonly waveformData: Float32Array | null;

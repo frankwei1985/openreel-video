@@ -1,6 +1,8 @@
 import type { DevelopedFrame } from "./develop";
 import type { DngRaw } from "./dng";
 import { rawSettingsKey, type RawSourceSettings, type RawStillInfo } from "./settings";
+import { readMediaSourceBlob } from "../media/media-source";
+import type { MediaSourceRef } from "../types/media-source";
 
 // develop/dng/tiff/color are the heavy RAW developer. The in-thread developer is only a
 // fallback (the app installs a worker), so it loads them on first use to keep them out of
@@ -98,14 +100,15 @@ function toBitmap(frame: DevelopedFrame): Promise<ImageBitmap> {
  * stills are developed (cached per settings). Always returns a fresh bitmap the
  * caller may close.
  */
-export async function createMediaImageBitmap(item: { id: string; blob: Blob | null; raw?: RawStillInfo }): Promise<ImageBitmap> {
-  if (!item.blob) throw new Error("The image has no file data.");
-  if (!isDevelopedRaw(item)) return createImageBitmap(item.blob);
+export async function createMediaImageBitmap(item: { id: string; blob: Blob | null; remoteSource?: MediaSourceRef; raw?: RawStillInfo }): Promise<ImageBitmap> {
+  const blob = item.blob ?? (item.remoteSource ? await readMediaSourceBlob(item.remoteSource) : null);
+  if (!blob) throw new Error("The image has no file data.");
+  if (!isDevelopedRaw(item)) return createImageBitmap(blob);
   const key = `${item.id}${mediaImageVersion(item)}`;
   let master = masters.get(key);
   if (!master) {
-    const sourceKey = `${item.id}:${item.blob.size}`;
-    master = getRawDeveloper().develop({ sourceKey, blob: item.blob, settings: item.raw!.settings! }).then(toBitmap);
+    const sourceKey = `${item.id}:${blob.size}`;
+    master = getRawDeveloper().develop({ sourceKey, blob, settings: item.raw!.settings! }).then(toBitmap);
     masters.set(key, master);
     master.catch(() => masters.delete(key));
     while (masters.size > MASTER_CACHE_SIZE) masters.delete(masters.keys().next().value as string);

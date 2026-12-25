@@ -360,7 +360,8 @@ export class ProjectSerializer {
 
     const processedItems: MediaItem[] = project.mediaLibrary.items.map(
       (item: MediaItem) => {
-        if (!item.blob) {
+        // A project file strips local blobs, so online media is either a Blob or a remote reference.
+        if (!item.blob && !item.remoteSource) {
           return {
             ...item,
             isPlaceholder: true,

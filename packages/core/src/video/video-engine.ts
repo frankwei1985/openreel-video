@@ -36,7 +36,14 @@ import { ocioSettingsKey } from "../color/ocio/settings";
 import type { OcioPipelineParts } from "../color/ocio/runtime";
 import { isHdrTransitionKind, planHdrTransition } from "./hdr-transition";
 import { getNativeFrameCodes } from "../media/native-frame-source";
-import { createMediaSource } from "../media/media-source";
+import { createMediaSource, readMediaSourceBlob } from "../media/media-source";
+import {
+  hasMediaSource,
+  isMediaSourceRef,
+  mediaIdentityOf,
+  mediaSourceOf,
+  type MediaSourceInput,
+} from "../types/media-source";
 import {
   createHdrCompositor,
   exportPayload,
@@ -147,7 +154,6 @@ import {
   type GifFrameCache,
   createGifFrameCache,
   getGifFrameAtTime,
-  isAnimatedGif,
 } from "../media/gif-decoder";
 import { drawProjectParticles } from "../effects/particle-sampling";
 import {
@@ -489,7 +495,7 @@ export class VideoEngine {
    * Much faster than video element seeking for export.
    */
   async decodeFrameWithMediaBunny(
-    blob: Blob,
+    source: MediaSourceInput,
     time: number,
     width: number,
     _height: number,
@@ -511,7 +517,7 @@ export class VideoEngine {
         }
       }
 
-      const result = await mediaEngine.getFrameAtTime(blob, time, width);
+      const result = await mediaEngine.getFrameAtTime(source, time, width);
       if (result?.canvas) {
         return createImageBitmap(result.canvas);
       }
@@ -535,22 +541,22 @@ export class VideoEngine {
     height: number,
   ): Promise<ImageBitmap | null> {
     const mode = effectiveTimeInterpolation(clip);
-    if (mode === "frameSampling" || !mediaItem.blob) return null;
+    if (mode === "frameSampling" || !hasMediaSource(mediaItem)) return null;
     // A stabilized render replaces the source; interpolating its frames is not supported.
     if (getVidstabEngine().hasStabilized(clip.id)) return null;
     try {
       const plan = planSourceSamples(sourceTime, mediaItem.metadata?.frameRate ?? 30);
       if (!plan.needsInterpolation) return null;
-      const blob = mediaItem.blob;
+      const source = mediaSourceOf(mediaItem)!;
       // loaded on first use: the flow / blend / scene-cut code is not part of the startup or editor chunks
       const { getTimeInterpolator, bitmapToRGBA, rgbaToBitmap } = await import("./time-interpolation/runtime");
       const result = await getTimeInterpolator().render({
         mode,
-        sourceKey: interpolationSourceKey(mediaItem.id, blob, width, height),
+        sourceKey: interpolationSourceKey(mediaItem.id, source, width, height),
         plan,
         quality: clip.interpolationQuality,
         loadFrame: async (time) => {
-          const bitmap = await this.decodeFrameWithMediaBunny(blob, time, width, height, mediaItem.id);
+          const bitmap = await this.decodeFrameWithMediaBunny(source, time, width, height, mediaItem.id);
           if (!bitmap) return null;
           try {
             return bitmapToRGBA(bitmap);
@@ -566,10 +572,10 @@ export class VideoEngine {
     }
   }
 
-  private async firstVideoTimestamp(blob: Blob): Promise<number> {
+  private async firstVideoTimestamp(source: MediaSourceInput): Promise<number> {
     if (!this.mediabunny) return 0;
     const { Input, ALL_FORMATS } = this.mediabunny;
-    const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
+    const input = new Input({ source: createMediaSource(source), formats: ALL_FORMATS });
     try {
       const track = await input.getPrimaryVideoTrack();
       return track ? await track.getFirstTimestamp() : 0;
@@ -586,13 +592,16 @@ export class VideoEngine {
    */
   async decodeFrameWithVideoElement(
     mediaId: string,
-    blob: Blob,
+    blob: MediaSourceInput,
     time: number,
     width: number,
     height: number,
     conform?: FrameConform | null,
     sequenceFieldOrder?: FieldOrder,
   ): Promise<ImageBitmap | null> {
+    // The <video> element can only seek a local Blob (an object URL). Remote references stream through
+    // MediaBunny instead; buffering the whole file here would defeat object-storage mode.
+    if (isMediaSourceRef(blob)) return null;
     let cached = this.videoElementCache.get(mediaId);
 
     if (cached) {
@@ -757,6 +766,39 @@ export class VideoEngine {
    * whose blob was swapped in place (e.g. an AI tool result replacing a clip's
    * source video) is re-decoded instead of serving stale frames.
    */
+  /** Image bytes for raster decoders that cannot stream (GIF frame cache, ImageBitmap). Cached per source identity. */
+  private static readonly MAX_IMAGE_BLOBS = 4;
+  private imageBlobs = new Map<string, Promise<Blob>>();
+
+  private imageBlobFor(mediaItem: MediaItem): Promise<Blob> {
+    if (mediaItem.blob) return Promise.resolve(mediaItem.blob);
+    const source = mediaSourceOf(mediaItem);
+    if (!source) return Promise.reject(new Error(`No image data available for media item ${mediaItem.id}`));
+    const key = mediaIdentityOf(source);
+    let pending = this.imageBlobs.get(key);
+    if (!pending) {
+      pending = readMediaSourceBlob(source);
+      this.imageBlobs.set(key, pending);
+      pending.catch(() => this.imageBlobs.delete(key));
+      while (this.imageBlobs.size > VideoEngine.MAX_IMAGE_BLOBS) {
+        this.imageBlobs.delete(this.imageBlobs.keys().next().value as string);
+      }
+    } else {
+      this.imageBlobs.delete(key);
+      this.imageBlobs.set(key, pending);
+    }
+    return pending;
+  }
+
+  private isAnimatedImage(mediaItem: MediaItem): boolean {
+    return (mediaItem.blob?.type ?? mediaItem.remoteSource?.type ?? "") === "image/gif";
+  }
+
+  private async createImageBitmapFor(mediaItem: MediaItem): Promise<ImageBitmap> {
+    if (mediaItem.blob) return createMediaImageBitmap(mediaItem);
+    return createMediaImageBitmap({ ...mediaItem, blob: await this.imageBlobFor(mediaItem) });
+  }
+
   /** Cache key of a still: the media id, plus the RAW settings identity so a settings change never serves stale pixels. */
   private staticImageKey(item: { id: string; raw?: RawStillInfo }): string {
     return item.id + mediaImageVersion(item);
@@ -1265,7 +1307,7 @@ export class VideoEngine {
           const mediaItem = mediaLibrary.items.find(
             (m) => m.id === clipInfo.mediaId,
           );
-          if (!mediaItem?.blob) {
+          if (!mediaItem || !hasMediaSource(mediaItem)) {
             if (options.strictMedia) throw new Error("Media unavailable for clip " + clip.id);
             continue;
           }
@@ -1284,7 +1326,7 @@ export class VideoEngine {
             this.isHdrClipEligible(project, clip, clipInfo, clipGrading);
           // Natively decoded footage (ProRes, DNxHD, MXF...) arrives as exact 16-bit code values for the float path.
           const hdrNativeFrame =
-            hdrClip && mediaItem.type === "video" && mediaItem.nativeSource
+            hdrClip && mediaItem.type === "video" && mediaItem.nativeSource && mediaItem.blob
               ? await getNativeFrameCodes(mediaItem.blob, clipInfo.sourceTime, settings.width).catch(() => null)
               : null;
 
@@ -1293,10 +1335,10 @@ export class VideoEngine {
             // decoded as float codes below
           } else if (mediaItem.type === "image") {
             try {
-              if (isAnimatedGif(mediaItem.blob)) {
+              if (this.isAnimatedImage(mediaItem)) {
                 let gifCache = this.gifFrameCache.get(mediaItem.id);
                 if (!gifCache) {
-                  const newCache = await createGifFrameCache(mediaItem.blob);
+                  const newCache = await createGifFrameCache(await this.imageBlobFor(mediaItem));
                   if (newCache) {
                     this.gifFrameCache.set(mediaItem.id, newCache);
                     gifCache = newCache;
@@ -1311,7 +1353,7 @@ export class VideoEngine {
                   bitmap = gifCache.frames[frameIndex];
                   bitmapFromCache = true;
                 } else {
-                  bitmap = await createImageBitmap(mediaItem.blob);
+                  bitmap = await createImageBitmap(await this.imageBlobFor(mediaItem));
                 }
               } else {
                 const cached = this.staticImageCache.get(this.staticImageKey(mediaItem));
@@ -1319,7 +1361,7 @@ export class VideoEngine {
                   bitmap = cached;
                   bitmapFromCache = true;
                 } else {
-                  bitmap = await createMediaImageBitmap(mediaItem);
+                  bitmap = await this.createImageBitmapFor(mediaItem);
                   this.cacheStaticImage(mediaItem, bitmap);
                   bitmapFromCache = true;
                 }
@@ -1344,15 +1386,15 @@ export class VideoEngine {
             if (!bitmap) {
               const vidstabForDecode = getVidstabEngine();
               const useStabilizedBlob = vidstabForDecode.hasStabilized(clip.id);
-              const decodeBlob = useStabilizedBlob
+              const decodeSource: MediaSourceInput = useStabilizedBlob
                 ? vidstabForDecode.getStabilizedBlob(clip.id)!
-                : mediaItem.blob;
+                : mediaSourceOf(mediaItem)!;
               const decodeTime = useStabilizedBlob
                 ? clipInfo.sourceTime - clip.inPoint
                 : clipInfo.sourceTime;
 
               bitmap = await this.decodeFrameWithMediaBunny(
-                decodeBlob,
+                decodeSource,
                 decodeTime,
                 width,
                 height,
@@ -1362,16 +1404,16 @@ export class VideoEngine {
             if (!bitmap) {
               const vidstabForDecode = getVidstabEngine();
               const useStabilizedBlob = vidstabForDecode.hasStabilized(clip.id);
-              const decodeBlob = useStabilizedBlob
+              const decodeSource: MediaSourceInput = useStabilizedBlob
                 ? vidstabForDecode.getStabilizedBlob(clip.id)!
-                : mediaItem.blob;
+                : mediaSourceOf(mediaItem)!;
               const decodeTime = useStabilizedBlob
                 ? clipInfo.sourceTime - clip.inPoint
                 : clipInfo.sourceTime;
 
               bitmap = await this.decodeFrameWithVideoElement(
                 useStabilizedBlob ? `stabilized:${clip.id}` : mediaItem.id,
-                decodeBlob,
+                decodeSource,
                 decodeTime,
                 width,
                 height,
@@ -1745,12 +1787,12 @@ export class VideoEngine {
     width: number,
     height: number,
   ): Promise<boolean> {
-    if (!mediaItem.blob) return false;
+    if (!hasMediaSource(mediaItem)) return false;
     const { settings } = project;
     const clipInfo = this.createClipRenderInfo(clip, time);
     const grading = getAnimatedColorGrading(clip, time - clip.startTime);
     const native =
-      mediaItem.type === "video" && mediaItem.nativeSource
+      mediaItem.type === "video" && mediaItem.nativeSource && mediaItem.blob
         ? await getNativeFrameCodes(mediaItem.blob, clipInfo.sourceTime, settings.width).catch(() => null)
         : null;
     const bitmap = native ? null : await this.decodeClipBitmap(clip, mediaItem, time, settings.width, settings.height);
@@ -1807,7 +1849,7 @@ export class VideoEngine {
     const mediaB = clipB ? items.find((m) => m.id === clipB.mediaId) : undefined;
     const usable = (clip: Clip | undefined, media: MediaItem | undefined): boolean => {
       if (!clip) return true;
-      if (!media?.blob || !getMediaItemCapabilities(media).visual) return false;
+      if (!media || !hasMediaSource(media) || !getMediaItemCapabilities(media).visual) return false;
       if (clip.mediaId.startsWith("compound:") || typeof clip.metadata?.compoundClipId === "string") return false;
       if (media.type === "video" && frameConformFor(media) !== null) return false;
       const info = this.createClipRenderInfo(clip, time);
@@ -2104,8 +2146,8 @@ export class VideoEngine {
       const mediaItem = project.mediaLibrary.items.find(
         (item) => item.id === asset.mediaId,
       );
-      if (mediaItem?.type === "image" && mediaItem.blob) {
-        blob = mediaItem.blob;
+      if (mediaItem?.type === "image" && hasMediaSource(mediaItem)) {
+        blob = await this.imageBlobFor(mediaItem);
       }
     } else if (asset.url) {
       try {
@@ -2323,7 +2365,7 @@ export class VideoEngine {
       const mediaItem = mediaLibrary.items.find(
         (m: MediaItem) => m.id === clipInfo.mediaId,
       );
-      if (!mediaItem?.blob) continue;
+      if (!mediaItem || !hasMediaSource(mediaItem)) continue;
 
       if (mediaItem.type === "image") {
         const cached = this.staticImageCache.get(this.staticImageKey(mediaItem));
@@ -2331,7 +2373,7 @@ export class VideoEngine {
           frame = cached;
         } else {
           try {
-            frame = await createMediaImageBitmap(mediaItem);
+            frame = await this.createImageBitmapFor(mediaItem);
             this.cacheStaticImage(mediaItem, frame);
           } catch {
             frame = null;
@@ -2339,7 +2381,7 @@ export class VideoEngine {
         }
       } else {
         frame = await this.decodeFrameWithMediaBunny(
-          mediaItem.blob,
+          mediaSourceOf(mediaItem)!,
           clipInfo.sourceTime,
           settings.width,
           settings.height,
@@ -2962,16 +3004,16 @@ export class VideoEngine {
     height: number,
     sourceLocalTime?: number,
   ): Promise<ImageBitmap | null> {
-    if (!mediaItem.blob) return null;
+    if (!hasMediaSource(mediaItem)) return null;
     // Clip-local time the frame is read at: Posterize Time holds it, Echo frames pass their own.
     const frameLocalTime = sourceLocalTime ?? this.posterizedLocalTime(clip, time - clip.startTime);
 
     if (mediaItem.type === "image") {
       try {
-        if (isAnimatedGif(mediaItem.blob)) {
+        if (this.isAnimatedImage(mediaItem)) {
           let gifCache = this.gifFrameCache.get(mediaItem.id);
           if (!gifCache) {
-            const created = await createGifFrameCache(mediaItem.blob);
+            const created = await createGifFrameCache(await this.imageBlobFor(mediaItem));
             if (created) {
               this.gifFrameCache.set(mediaItem.id, created);
               gifCache = created;
@@ -2984,7 +3026,7 @@ export class VideoEngine {
         }
         const cached = this.staticImageCache.get(this.staticImageKey(mediaItem));
         if (cached) return cached;
-        const bitmap = await createMediaImageBitmap(mediaItem);
+        const bitmap = await this.createImageBitmapFor(mediaItem);
         this.cacheStaticImage(mediaItem, bitmap);
         return bitmap;
       } catch (error) {
@@ -3010,7 +3052,7 @@ export class VideoEngine {
         ? await this.decodeInterpolatedFrame(clip, mediaItem, sourceTime, width, height)
         : null;
     bitmap ??= await this.decodeFrameWithMediaBunny(
-      mediaItem.blob,
+      mediaSourceOf(mediaItem)!,
       sourceTime,
       width,
       height,
@@ -3019,7 +3061,7 @@ export class VideoEngine {
     const conform = frameConformFor(mediaItem);
     if (!bitmap) {
       // The fallback decoder applies the conform itself (it letterboxes into a canvas-sized bitmap).
-      return this.decodeFrameWithVideoElement(mediaItem.id, mediaItem.blob, sourceTime, width, height, conform);
+      return this.decodeFrameWithVideoElement(mediaItem.id, mediaSourceOf(mediaItem)!, sourceTime, width, height, conform);
     }
     if (conform) {
       try {
@@ -3049,7 +3091,9 @@ export class VideoEngine {
     mediaB: MediaItem,
     settings: Project["settings"],
   ): Promise<import("./morph-cut/types").MorphAnalysis | null> {
-    if (!mediaA.blob || !mediaB.blob) return null;
+    const sourceA = mediaSourceOf(mediaA);
+    const sourceB = mediaSourceOf(mediaB);
+    if (!sourceA || !sourceB) return null;
     const { runMorphCutAnalysis, morphCutCacheKey } = await import("./morph-cut/analyse-job");
     const { morphCutQualityOf } = await import("./morph-cut/types");
     const width = settings.width;
@@ -3058,9 +3102,9 @@ export class VideoEngine {
     const timeB = this.morphReferenceSourceTime(clipB, 0);
     const quality = morphCutQualityOf(transition.params);
     const key = morphCutCacheKey({
-      sourceKeyA: interpolationSourceKey(mediaA.id, mediaA.blob, width, height),
+      sourceKeyA: interpolationSourceKey(mediaA.id, sourceA, width, height),
       timeA,
-      sourceKeyB: interpolationSourceKey(mediaB.id, mediaB.blob, width, height),
+      sourceKeyB: interpolationSourceKey(mediaB.id, sourceB, width, height),
       timeB,
       width,
       height,
@@ -3173,10 +3217,10 @@ export class VideoEngine {
       ? mediaLibrary.items.find((m) => m.id === clipB.mediaId)
       : undefined;
     if (
-      !mediaA?.blob ||
+      !mediaA || !hasMediaSource(mediaA) ||
       !getMediaItemCapabilities(mediaA).visual ||
       (clipB &&
-        (!mediaB?.blob || !getMediaItemCapabilities(mediaB).visual))
+        (!mediaB || !hasMediaSource(mediaB) || !getMediaItemCapabilities(mediaB).visual))
     ) {
       return rendered;
     }
@@ -4660,15 +4704,15 @@ export class VideoEngine {
     mediaItem: MediaItem,
     time: number,
   ): Promise<ImageBitmap | null> {
-    if (!mediaItem.blob) {
-      console.warn(`No blob available for media item ${mediaItem.id}`);
+    if (!hasMediaSource(mediaItem)) {
+      console.warn(`No media source available for media item ${mediaItem.id}`);
       return null;
     }
 
     // Special handling for static images - they don't need mediabunny
     if (mediaItem.type === "image") {
       try {
-        return await createMediaImageBitmap(mediaItem);
+        return await this.createImageBitmapFor(mediaItem);
       } catch (error) {
         console.warn(`Failed to create ImageBitmap from image: ${error}`);
         return null;
@@ -4681,7 +4725,7 @@ export class VideoEngine {
       this.mediabunny!;
 
     const input = new Input({
-      source: createMediaSource(mediaItem.blob),
+      source: createMediaSource(mediaSourceOf(mediaItem)!),
       formats: ALL_FORMATS,
     });
 
@@ -4733,12 +4777,12 @@ export class VideoEngine {
 
     const { Input, ALL_FORMATS, CanvasSink } = this.mediabunny!;
 
-    if (!mediaItem.blob) {
+    if (!hasMediaSource(mediaItem)) {
       return null;
     }
 
     const input = new Input({
-      source: createMediaSource(mediaItem.blob),
+      source: createMediaSource(mediaSourceOf(mediaItem)!),
       formats: ALL_FORMATS,
     });
 
@@ -5057,7 +5101,7 @@ export class VideoEngine {
   ): Promise<void> {
     this.ensureInitialized();
 
-    if (!mediaItem.blob) return;
+    if (!hasMediaSource(mediaItem)) return;
 
     const frameDuration = 1 / frameRate;
     const startTime = Math.max(
@@ -5073,7 +5117,7 @@ export class VideoEngine {
       this.mediabunny!;
 
     const input = new Input({
-      source: createMediaSource(mediaItem.blob),
+      source: createMediaSource(mediaSourceOf(mediaItem)!),
       formats: ALL_FORMATS,
     });
 

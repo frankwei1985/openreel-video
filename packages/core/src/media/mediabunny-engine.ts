@@ -22,6 +22,7 @@ import {
 import {
   isMediaSourceRef,
   mediaIdentityOf,
+  type MediaSourceInput,
   type MediaSourceRef,
 } from "../types/media-source";
 
@@ -131,7 +132,7 @@ export class ExportFrameDecoder {
   private sinkOptions: Record<string, unknown> = {};
   private cursors: ExportCursor[] = [];
   private mediabunny: typeof import("mediabunny");
-  private file: File | Blob;
+  private file: MediaSourceInput;
   private width?: number;
   private initialized = false;
   private reusableCanvas: OffscreenCanvas | null = null;
@@ -139,7 +140,7 @@ export class ExportFrameDecoder {
   private decodeTail: Promise<void> = Promise.resolve();
   private tick = 0;
 
-  constructor(mediabunny: typeof import("mediabunny"), file: File | Blob, width?: number) {
+  constructor(mediabunny: typeof import("mediabunny"), file: MediaSourceInput, width?: number) {
     this.mediabunny = mediabunny;
     this.file = file;
     this.width = width;
@@ -342,7 +343,7 @@ export class MediaBunnyEngine {
     return this.frameCache.size;
   }
 
-  async createExportDecoder(mediaId: string, file: File | Blob, width?: number): Promise<ExportFrameDecoderLike | null> {
+  async createExportDecoder(mediaId: string, file: MediaSourceInput, width?: number): Promise<ExportFrameDecoderLike | null> {
     // Callers that never imported media in this page (a queued export retried from its snapshot on a
     // fresh page) reach here with an engine nobody initialized. Throwing sent every frame down the
     // per-frame getFrameAtTime path, which restarts a decoder at the previous keyframe each time.
@@ -354,7 +355,7 @@ export class MediaBunnyEngine {
     }
 
     // Codecs WebCodecs cannot decode (ProRes...) go to the desktop's native decoder, at full quality.
-    const native = await claimNativeSource(file);
+    const native = isMediaSourceRef(file) ? null : await claimNativeSource(file);
     if (native) {
       const nativeDecoder = new NativeExportFrameDecoder(native, width);
       this.exportDecoders.set(mediaId, nativeDecoder);
@@ -669,12 +670,12 @@ export class MediaBunnyEngine {
   }
 
   async generateThumbnails(
-    file: File | Blob,
+    file: MediaSourceInput,
     count: number = 5,
     width: number = 320,
   ): Promise<ThumbnailResult[]> {
     this.ensureInitialized();
-    const native = await claimNativeSource(file);
+    const native = isMediaSourceRef(file) ? null : await claimNativeSource(file);
     if (native) {
       return this.nativeThumbnails(native, count, width);
     }
@@ -771,13 +772,13 @@ export class MediaBunnyEngine {
   }
 
   async generateFilmstripThumbnails(
-    file: File | Blob,
+    file: MediaSourceInput,
     duration: number,
     thumbnailWidth: number = 80,
     interval: number = 1,
   ): Promise<ThumbnailResult[]> {
     this.ensureInitialized();
-    const nativeSource = await claimNativeSource(file);
+    const nativeSource = isMediaSourceRef(file) ? null : await claimNativeSource(file);
     if (nativeSource) {
       return this.nativeThumbnails(nativeSource, Math.max(1, Math.ceil(duration / interval)), thumbnailWidth, duration);
     }
@@ -956,13 +957,13 @@ export class MediaBunnyEngine {
   }
 
   async generateWaveform(
-    file: File | Blob,
+    file: MediaSourceInput,
     samplesPerSecond: number = 100,
     signal?: AbortSignal,
   ): Promise<WaveformData> {
     signal?.throwIfAborted();
     this.ensureInitialized();
-    if (isNativeContainerFile(file) && (await claimNativeSource(file))) {
+    if (!isMediaSourceRef(file) && isNativeContainerFile(file) && (await claimNativeSource(file))) {
       return this.nativeContainerWaveform(file, samplesPerSecond, signal);
     }
     const { AudioSampleSink } = this.mediabunny!;
@@ -1356,7 +1357,7 @@ export class MediaBunnyEngine {
   }
 
   async exportFrame(
-    file: File | Blob,
+    file: MediaSourceInput,
     timestamp: number,
     format: "image/jpeg" | "image/png" | "image/webp" = "image/jpeg",
     quality: number = 0.8,
@@ -1411,7 +1412,7 @@ export class MediaBunnyEngine {
   }
 
   async exportImageSequence(
-    file: File | Blob,
+    file: MediaSourceInput,
     startTime: number,
     endTime: number,
     frameRate: number,

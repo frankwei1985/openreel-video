@@ -1,5 +1,6 @@
 import type { Timeline, Track, Clip, Effect } from "../types/timeline";
 import { createMediaSource } from "../media/media-source";
+import { hasMediaSource, mediaIdentityOf, mediaSourceOf, type MediaSourceInput } from "../types/media-source";
 import { hasAnySoloedTrack, isTrackAudible } from "./track-audibility";
 import type { AudioEffectParams } from "../types/effects";
 import type { MediaItem, Project } from "../types/project";
@@ -96,7 +97,7 @@ export class SegmentedAudioDecoder {
   private initialized = false;
 
   constructor(
-    private readonly file: File | Blob,
+    private readonly file: MediaSourceInput,
     private readonly audioTrackIndex: number = 0,
   ) {}
 
@@ -186,7 +187,7 @@ export class AudioEngine {
   private failedAudioDecodes: Map<string, number> = new Map();
   /** Per offline render: where the clip currently being rendered should connect. */
   private offlineBuses = new WeakMap<BaseAudioContext, { current: AudioNode }>();
-  private audioSourceIds = new WeakMap<Blob, number>();
+  private audioSourceIds = new Map<string, number>();
   private nextAudioSourceId = 0;
   private currentAudioSourceKeys = new Map<string, string>();
   private mediaBufferBytes = 0;
@@ -585,9 +586,11 @@ export class AudioEngine {
 
   private getAudioSourceKey(mediaItem: MediaItem, audioTrackIndex: number): string {
     let sourceId = 0;
-    if (mediaItem.blob) {
-      sourceId = this.audioSourceIds.get(mediaItem.blob) ?? ++this.nextAudioSourceId;
-      this.audioSourceIds.set(mediaItem.blob, sourceId);
+    const source = mediaSourceOf(mediaItem);
+    if (source) {
+      const identity = mediaIdentityOf(source);
+      sourceId = this.audioSourceIds.get(identity) ?? ++this.nextAudioSourceId;
+      this.audioSourceIds.set(identity, sourceId);
     }
     const logicalKey = `${mediaItem.id}:${audioTrackIndex}`, key = `${logicalKey}:${sourceId}`;
     const previous = this.currentAudioSourceKeys.get(logicalKey);
@@ -655,8 +658,8 @@ export class AudioEngine {
     if (this.noAudioMedia.has(cacheKey)) return null;
     if (this.isAudioDecodeCoolingDown(cacheKey)) return null;
 
-    if (!mediaItem.blob) {
-      console.warn(`No blob available for media item ${mediaItem.id}`);
+    if (!hasMediaSource(mediaItem)) {
+      console.warn(`No media source available for media item ${mediaItem.id}`);
       return null;
     }
 
@@ -678,7 +681,7 @@ export class AudioEngine {
       }
     }
 
-    if (audioTrackIndex === 0) {
+    if (audioTrackIndex === 0 && mediaItem.blob) {
       try {
         const arrayBuffer = await mediaItem.blob.arrayBuffer();
         const audioBuffer = await context.decodeAudioData(arrayBuffer);
@@ -735,7 +738,9 @@ export class AudioEngine {
   ): Promise<void> {
     if (this.noAudioMedia.has(this.getAudioSourceKey(mediaItem, clipInfo.audioTrackIndex ?? 0))) return;
     // Spectral repair processes the whole decoded source (the same samples the preview plays), so such clips skip the streaming decode.
-    if (getSpectralRepairRegions(clipInfo.effects).length === 0 && getEnhanceSpeechMix(clipInfo.effects) === 0 && !hasReduceReverb(clipInfo.effects) && !hasNativePlugins(clipInfo.effects) && this.shouldUseSegmentedAudioDecoding(mediaItem, preferSegments)) {
+    // Object-storage sources have no local blob, so they always stream (whole-source effects are skipped rather than going silent).
+    const wholeSourceEffects = getSpectralRepairRegions(clipInfo.effects).length > 0 || getEnhanceSpeechMix(clipInfo.effects) !== 0 || hasReduceReverb(clipInfo.effects) || hasNativePlugins(clipInfo.effects);
+    if ((!wholeSourceEffects || !mediaItem.blob) && this.shouldUseSegmentedAudioDecoding(mediaItem, preferSegments)) {
       const renderedSegment = await this.renderClipToContextFromSegments(
         context,
         mediaItem,
@@ -851,9 +856,11 @@ export class AudioEngine {
   }
 
   private shouldUseSegmentedAudioDecoding(mediaItem: MediaItem, preferSegments: boolean): boolean {
+    // A remote (object-storage) source has no local bytes: the ffmpeg blob path cannot run, so always stream.
+    if (!mediaItem.blob) return true;
     const estimatedBytes = mediaItem.metadata.duration * (mediaItem.metadata.sampleRate || this.config.sampleRate)
       * (mediaItem.metadata.channels || this.config.channels) * 4;
-    const fileBytes = mediaItem.blob?.size ?? 0;
+    const fileBytes = mediaItem.blob.size;
     // A 5.1 sequence keeps the long-source rule only: its short sources are decoded by ffmpeg with an
     // explicit channel count, which the streaming path does not reproduce.
     if (this.decodeSurround) {
@@ -1266,7 +1273,7 @@ export class AudioEngine {
     mediaItem: MediaItem,
     audioTrackIndex: number = 0,
   ): Promise<SegmentedAudioDecoder | null> {
-    if (!mediaItem.blob) {
+    if (!hasMediaSource(mediaItem)) {
       return null;
     }
 
@@ -1276,7 +1283,7 @@ export class AudioEngine {
       return cached;
     }
 
-    const decoder = new SegmentedAudioDecoder(mediaItem.blob, audioTrackIndex);
+    const decoder = new SegmentedAudioDecoder(mediaSourceOf(mediaItem)!, audioTrackIndex);
     const initialized = await decoder.initialize();
     if (!initialized) {
       return null;

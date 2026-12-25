@@ -1,4 +1,5 @@
 import { createMediaSource } from "@openreel/core/media/media-source";
+import type { MediaSourceInput } from "@openreel/core";
 import { ScrubFrameCache, blobIdentity } from "./scrub-frame-cache";
 
 /** HTMLMediaElement.HAVE_CURRENT_DATA: the current frame is decoded and drawable. */
@@ -65,7 +66,7 @@ export async function captureNativeVideoFrame(
   }
 }
 
-async function openVideoSource(blob: Blob) {
+async function openVideoSource(blob: MediaSourceInput) {
   const { Input, ALL_FORMATS, CanvasSink } = await import("mediabunny");
   const input = new Input({ source: createMediaSource(blob), formats: ALL_FORMATS });
   const close = () => input[Symbol.dispose]?.();
@@ -91,7 +92,7 @@ export class PausedVideoSource {
     this.idle = null;
   }
 
-  async decode(blob: Blob, time: number, isStale: () => boolean): Promise<ImageBitmap | null> {
+  async decode(blob: MediaSourceInput, time: number, isStale: () => boolean): Promise<ImageBitmap | null> {
     const generation = ++this.generation;
     let source = this.idle;
     this.idle = null;
@@ -118,7 +119,7 @@ export class PausedVideoSource {
 
 /** One-shot fallback for native video elements that cannot present a drawable frame. */
 export async function decodeFrameWithWebCodecs(
-  blob: Blob,
+  blob: MediaSourceInput,
   timeSeconds: number,
 ): Promise<ImageBitmap | null> {
   const source = new PausedVideoSource();
@@ -135,7 +136,7 @@ export async function decodeFrameWithWebCodecs(
  * entries with the reduced-size native frames used during a drag.
  */
 export async function decodeSettledFrame(
-  blob: Blob,
+  blob: MediaSourceInput,
   timeSeconds: number,
   cache: ScrubFrameCache,
   source: PausedVideoSource,

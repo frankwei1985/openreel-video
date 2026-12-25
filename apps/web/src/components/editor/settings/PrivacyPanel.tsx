@@ -10,6 +10,7 @@ import {
   setPrivacyMode,
 } from "../../../services/privacy-mode";
 import { clearAllLocalData, type ClearLocalDataReport } from "../../../services/clear-local-data";
+import { useSettingsStore } from "../../../stores/settings-store";
 import { useT } from "@openreel/i18n/react";
 
 /** Settings > Privacy: the tab-scoped privacy flag, where it came from, and the writes the gates refused. */
@@ -23,6 +24,9 @@ export function PrivacyPanel() {
   const [clearing, setClearing] = useState(false);
   const [report, setReport] = useState<ClearLocalDataReport | null>(null);
   const [clearError, setClearError] = useState<string | null>(null);
+  const objectStorage = useSettingsStore((state) => state.objectStorageMedia);
+  const setObjectStorageMedia = useSettingsStore((state) => state.setObjectStorageMedia);
+  const objectStorageActive = on || objectStorage;
 
   useEffect(() => onPrivacyModeChange(setOn), []);
   useEffect(() => {
@@ -88,6 +92,28 @@ export function PrivacyPanel() {
         <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => window.location.reload()}>
           <RefreshCw size={14} aria-hidden /> {t("Reload now")}
         </Button>
+      </section>
+
+      <section className="space-y-2 border-t border-border pt-4" aria-labelledby="media-storage-heading">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h4 id="media-storage-heading" className="text-xs font-medium">{t("Object storage media")}</h4>
+            <p className="mt-1 leading-5 text-fg-2">
+              {t("Imported videos, audio and images are uploaded to object storage and streamed back on demand.")}
+            </p>
+          </div>
+          <Switch
+            aria-labelledby="media-storage-heading"
+            checked={objectStorageActive}
+            disabled={on}
+            onCheckedChange={(value) => setObjectStorageMedia(value === true)}
+          />
+        </div>
+        {on && (
+          <p className="leading-5 text-fg-2" data-testid="media-storage-forced">
+            {t("Privacy mode always stores imported media in object storage.")}
+          </p>
+        )}
       </section>
 
       <section className="space-y-2" aria-labelledby="blocked-heading">

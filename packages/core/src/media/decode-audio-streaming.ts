@@ -1,5 +1,6 @@
 import { nativeMediaAvailable } from "./native-media-bridge";
 import { createMediaSource } from "./media-source";
+import type { MediaSourceInput } from "../types/media-source";
 
 /**
  * Decodes one audio track of a media file straight into a single AudioBuffer by streaming it through
@@ -23,7 +24,7 @@ const MAX_STREAMING_DURATION_S = 4 * 3600;
 
 export async function decodeAudioBufferStreaming(
   audioContext: BaseAudioContext,
-  file: File | Blob,
+  file: MediaSourceInput,
   audioTrackIndex = 0,
   /** Widest source decoded here: 2 (stereo, the default) or 6 for a 5.1 sequence. Wider tracks are `unsupported`. */
   maxChannels = 2,

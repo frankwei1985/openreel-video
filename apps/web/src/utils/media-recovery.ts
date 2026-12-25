@@ -118,6 +118,9 @@ export async function restoreMediaItem(
         : null;
 
   if (!blob) {
+    // Object-storage media: the remote object is the source of truth, so the item stays online even
+    // when no local Blob is stored on this machine.
+    if (item.remoteSource) return { ...createMissingMediaItem(item), isPlaceholder: false };
     return createMissingMediaItem(item);
   }
 

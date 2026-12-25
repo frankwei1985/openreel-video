@@ -42,3 +42,25 @@ export function mediaIdentityOf(source: MediaSourceInput): string {
   const lastModified = typeof file.lastModified === "number" ? file.lastModified : 0;
   return `blob:${name}:${source.size}:${lastModified}:${source.type}`;
 }
+
+/** Anything that can point at media bytes: a local Blob and/or an object-storage reference. */
+export interface MediaSourceCarrier {
+  readonly blob?: Blob | null;
+  readonly remoteSource?: MediaSourceRef;
+}
+
+/**
+ * The bytes source a reader should use for a media item: the remote object-storage reference when
+ * present (that is the source of truth), otherwise the local Blob. `null` means the media is offline
+ * (neither a Blob nor a remote reference).
+ */
+export function mediaSourceOf(item: MediaSourceCarrier | null | undefined): MediaSourceInput | null {
+  if (!item) return null;
+  if (item.remoteSource) return item.remoteSource;
+  return item.blob ?? null;
+}
+
+/** True when a media item can still be read: a local Blob or a remote reference exists. */
+export function hasMediaSource(item: MediaSourceCarrier | null | undefined): boolean {
+  return mediaSourceOf(item) !== null;
+}

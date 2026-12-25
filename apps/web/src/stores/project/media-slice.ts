@@ -2,11 +2,14 @@ import { findMediaItem } from "../../services/media-lookup";
 import { v4 as uuidv4 } from "uuid";
 import { backgroundTasks } from "@openreel/core/tasks/task-registry";
 import type { StoreApi } from "zustand";
-import { claimNativeSource, probeFootageShape, isRawFileName, type Action, type MediaItem, type SourceColorSpace } from "@openreel/core";
+import { claimNativeSource, probeFootageShape, isRawFileName, type Action, type MediaItem, type MediaSourceRef, type SourceColorSpace } from "@openreel/core";
 import { buildRawMediaItem } from "../../services/raw-import";
 import type { ProjectState } from "../project-store";
 import { getMediaBridge, initializeMediaBridge } from "../../bridges/media-bridge";
 import { saveMediaBlob, deleteMediaBlob } from "../../services/media-storage";
+import { uploadMediaToVault } from "../../services/media-vault";
+import { isObjectStorageMediaEnabled } from "../../services/object-storage-mode";
+import { isPrivacyMode } from "../../services/privacy-mode";
 import { toast } from "../notification-store";
 import { useSettingsStore } from "../settings-store";
 import { nativePathForFile } from "../../services/native-path";
@@ -209,6 +212,30 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           }
         }
 
+        // Object-storage mode: the vault holds the original, so upload after probing and keep the
+        // returned reference on the item. Privacy mode is fail-closed (a failed upload aborts the
+        // import instead of leaving a local-only item); outside privacy mode the local file is kept.
+        let remoteSource: MediaSourceRef | undefined;
+        if (isObjectStorageMediaEnabled()) {
+          try {
+            onProgress?.("Uploading to object storage");
+            remoteSource = await uploadMediaToVault(file, { signal: options?.signal });
+            if (!ownsRequest()) return unavailableResult();
+          } catch (error) {
+            if (cancelled()) return cancelledResult();
+            const message = error instanceof Error ? error.message : translateNow("Upload failed");
+            console.error("[ProjectStore] Failed to upload media to object storage:", error);
+            if (isPrivacyMode()) {
+              toast.error(translateNow("Media could not be uploaded to object storage"), message);
+              return { success: false, error: { code: "DECODE_ERROR" as const, message } };
+            }
+            toast.warning(
+              translateNow("Media could not be uploaded to object storage"),
+              translateNow("The file stays in this browser only; reloading the page may lose it."),
+            );
+          }
+        }
+
         const nativeSource = await nativeSourceOf(file);
         const claimedNative = await claimNativeSource(file).catch(() => null);
         const nativeSourceColor = claimedNative?.sourceColor;
@@ -218,6 +245,7 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           type: mediaType,
           fileHandle: null,
           blob: file,
+          ...(remoteSource ? { remoteSource } : {}),
           metadata: {
             ...(source?.stockSource ? { stockSource: { ...source.stockSource } } : {}),
             ...(mediaType === "audio" && source ? { soundLibraryId: source.soundLibraryId } : {}),

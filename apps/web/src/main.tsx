@@ -16,10 +16,14 @@ import { compositionIdFromHash } from "./services/linked-comp-protocol";
 import { segmentWorkerFromHash } from "./services/export-queue/segment-worker-protocol";
 import { initWebI18n } from "./i18n/init";
 import { followLanguageDictionary } from "@openreel/i18n/translate";
+import { setRemoteSourceOptions } from "@openreel/core";
+import { vaultFetch, vaultRequestInit } from "./services/media-vault";
 
 performance.mark("openreel:entry");
 initWebI18n();
 followLanguageDictionary();
+// Object-storage media: remote sources read with the vault identity header and no HTTP cache.
+setRemoteSourceOptions(() => ({ requestInit: vaultRequestInit(), fetchFn: vaultFetch }));
 
 const isDesktop =
   typeof window !== "undefined" && window.openreel?.platform === "desktop";

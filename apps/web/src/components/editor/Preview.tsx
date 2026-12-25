@@ -112,6 +112,11 @@ import {
   NativeCanvasSink,
   createMediaImageBitmap,
   createMediaSource,
+  hasMediaSource,
+  isMediaSourceRef,
+  mediaSourceOf,
+  readMediaSourceBlob,
+  type MediaSourceInput,
   isDevelopedRaw,
   mediaImageVersion,
   frameSampleTime,
@@ -2047,8 +2052,8 @@ export const Preview: React.FC = () => {
       let blob: Blob | null = null;
       if (asset.mediaId) {
         const mediaItem = getMediaItem(asset.mediaId);
-        if (mediaItem?.type === "image" && mediaItem.blob) {
-          blob = mediaItem.blob;
+        if (mediaItem?.type === "image" && hasMediaSource(mediaItem)) {
+          blob = await readMediaSourceBlob(mediaSourceOf(mediaItem)!);
         }
       } else if (asset.url) {
         try {
@@ -2313,7 +2318,7 @@ export const Preview: React.FC = () => {
             timelinePosition < clipEnd
           ) {
             const mediaItem = getOriginalMediaItem(audioClip.mediaId);
-            if (!mediaItem?.blob) {
+            if (!mediaItem || !hasMediaSource(mediaItem)) {
               continue;
             }
 
@@ -2329,7 +2334,7 @@ export const Preview: React.FC = () => {
               audioBuffer = await decodeAudioBufferCached(
                 audioCacheKey,
                 audioGraph.getAudioContext(),
-                mediaItem.blob,
+                mediaSourceOf(mediaItem)!,
                 audioClip.audioTrackIndex ?? 0,
                 mediaItem.metadata?.channels,
                 wideDecode,
@@ -2451,7 +2456,7 @@ export const Preview: React.FC = () => {
             continue;
           }
           const mediaItem = getOriginalMediaItem(clip.mediaId);
-          if (!mediaItem?.blob) {
+          if (!mediaItem || !hasMediaSource(mediaItem)) {
             continue;
           }
 
@@ -2459,7 +2464,7 @@ export const Preview: React.FC = () => {
             audioBuffer = await decodeAudioBufferCached(
               cacheKey,
               audioContext,
-              mediaItem.blob,
+              mediaSourceOf(mediaItem)!,
               clip.audioTrackIndex ?? 0,
               mediaItem.metadata?.channels,
               wideDecode,
@@ -2574,11 +2579,11 @@ export const Preview: React.FC = () => {
             // Evicted (or never decoded): start decoding now, ahead of the clip's start when possible.
             const mediaItem = getOriginalMediaItem(clip.mediaId);
             const audioGraphForDecode = audioGraphRef.current;
-            if (mediaItem?.blob && audioGraphForDecode) {
+            if (mediaItem && hasMediaSource(mediaItem) && audioGraphForDecode) {
               void decodeAudioBufferCached(
                 audioCacheKey,
                 audioGraphForDecode.getAudioContext(),
-                mediaItem.blob,
+                mediaSourceOf(mediaItem)!,
                 clip.audioTrackIndex ?? 0,
                 mediaItem.metadata?.channels,
                 wideDecode,
@@ -2691,11 +2696,11 @@ export const Preview: React.FC = () => {
     ): Promise<ImageBitmap | null> => {
       if (signal?.aborted) return null;
       const mediaItem = getMediaItem(clip.mediaId);
-      if (!mediaItem?.blob) return null;
+      if (!mediaItem || !hasMediaSource(mediaItem)) return null;
       const vidstab = getVidstabEngine();
-      const mediaBlob = (vidstab.hasStabilized(clip.id)
+      const mediaSource: MediaSourceInput = (vidstab.hasStabilized(clip.id)
         ? vidstab.getStabilizedBlob(clip.id)
-        : mediaItem.blob)!;
+        : mediaSourceOf(mediaItem))!;
 
       if (mediaItem.type === "image") {
         try {
@@ -2712,7 +2717,9 @@ export const Preview: React.FC = () => {
 
       // Codecs the browser cannot decode (ProRes...): the desktop sidecar decodes the frame on demand,
       // straight from the original file, so scrubbing never waits for a proxy.
-      const nativeSource = mediaItem.type === "video" ? await claimNativeSource(mediaBlob) : null;
+      const nativeSource = mediaItem.type === "video" && !isMediaSourceRef(mediaSource)
+        ? await claimNativeSource(mediaSource)
+        : null;
       if (nativeSource) {
         // The release timer armed by the previous paused frame would bump the request sequence mid-decode and
         // discard this (slower, sidecar-served) frame as stale, leaving the monitor on "unavailable".
@@ -2745,7 +2752,7 @@ export const Preview: React.FC = () => {
           (clip.inPoint || 0) +
           getSpeedEngine().getSourceTimeAtPlaybackTime(clip.id, time - clip.startTime);
         scrubKey = scrubFrameKey(
-          blobIdentity(mediaBlob),
+          blobIdentity(mediaSource),
           sourceTime,
           mediaItem.metadata?.frameRate || 30,
         );
@@ -2760,6 +2767,32 @@ export const Preview: React.FC = () => {
           }
         }
       }
+
+      // Object-storage media has no local bytes for a seekable <video> element: decode frames straight
+      // from the remote source (HTTP Range) through MediaBunny, the same path native-element failures use.
+      if (isMediaSourceRef(mediaSource)) {
+        const remoteTime =
+          (clip.inPoint || 0) +
+          getSpeedEngine().getSourceTimeAtPlaybackTime(clip.id, time - clip.startTime);
+        try {
+          const exact = await decodeSettledFrame(
+            mediaSource, remoteTime, scrubFrameCacheRef.current, pausedSourceRef.current, () => !!isStaleRequest(),
+          );
+          if (isStaleRequest()) { exact?.close(); return null; }
+          if (exact) {
+            scheduleScrubVideoRelease();
+            return exact;
+          }
+        } catch {
+          // Fall through to the one-shot decoder below.
+        }
+        const fallback = await decodeFrameWithWebCodecs(mediaSource, remoteTime).catch(() => null);
+        if (isStaleRequest()) { fallback?.close(); return null; }
+        if (fallback) scheduleScrubVideoRelease();
+        return fallback;
+      }
+
+      const mediaBlob = mediaSource as Blob;
 
       return new Promise<ImageBitmap | null>((resolve) => {
         let settled = false;
