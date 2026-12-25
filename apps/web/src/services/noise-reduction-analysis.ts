@@ -5,6 +5,8 @@ import {
   extractAudioSegment,
   getCompoundClipId,
   getProjectClipCapabilities,
+  hasMediaSource,
+  mediaSourceOf,
   SpectralNoiseReducer,
   type Clip,
   type Project,
@@ -236,7 +238,12 @@ export function noiseAnalysisSignature(
               ),
             ]),
           ]
-      : [blobId(item?.blob ?? null), item?.metadata];
+      : [
+          item?.remoteSource
+            ? `remote:${item.remoteSource.key}@${item.remoteSource.version}:${item.remoteSource.size}:${item.remoteSource.type}`
+            : blobId(item?.blob ?? null),
+          item?.metadata,
+        ];
     return [
       clip.id,
       clip.mediaId,
@@ -330,7 +337,7 @@ export async function analyzeNoiseSource(
   const media = compoundId
     ? null
     : project.mediaLibrary.items.find((item) => item.id === target.mediaId);
-  if (!compoundId && !media?.blob)
+  if (!compoundId && (!media || !hasMediaSource(media)))
     throw new Error("Relink the source audio before analysis");
   const sourceStart = Math.max(0, target.inPoint || 0);
   let sourceEnd =
@@ -361,7 +368,7 @@ export async function analyzeNoiseSource(
   const loadFallback = async () => {
     if (!fallback.context) {
       fallback.context = new AudioContext();
-      fallbackBuffer = await loadAudioBuffer(fallback.context, media!.blob!, {
+      fallbackBuffer = await loadAudioBuffer(fallback.context, mediaSourceOf(media!)!, {
         audioTrackIndex: target.audioTrackIndex ?? 0,
         onProgress: (value) => {
           assertCurrent();

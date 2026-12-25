@@ -16,6 +16,7 @@ import {
   type MediaItem,
   type RawSourceSettings,
 } from "@openreel/core";
+import { readCachedRemoteBlob } from "../../../utils/remote-blob-cache";
 import { runOrganize, setRawSourceSettings } from "../../../services/project-panel-commands";
 import { useT } from "@openreel/i18n/react";
 
@@ -70,28 +71,33 @@ export const RawSourceSettingsDialog: React.FC<{ media: MediaItem; onClose: () =
   const request = React.useRef(0);
 
   React.useEffect(() => {
-    if (!draft || !media.blob || raw?.developedBy !== "openreel") return;
+    if (!draft || raw?.developedBy !== "openreel" || (!media.blob && !media.remoteSource)) return;
     const mine = ++request.current;
+    let cancelled = false;
     setStatus("developing");
     const timer = window.setTimeout(() => {
-      getRawDeveloper()
-        .develop({ sourceKey: `${media.id}:${media.blob!.size}`, blob: media.blob!, settings: draft, maxLongEdge: PREVIEW_EDGE })
-        .then((frame) => {
-          if (mine !== request.current) return;
-          const canvas = canvasRef.current;
-          const ctx = canvas?.getContext("2d");
-          if (!canvas || !ctx) return;
-          canvas.width = frame.width;
-          canvas.height = frame.height;
-          ctx.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, frame.width, frame.height), 0, 0);
-          setStatus("idle");
-        })
-        .catch(() => {
-          if (mine === request.current) setStatus("error");
-        });
+      void (async () => {
+        // Object-storage RAW stills are fetched once (cached by source identity) for each preview.
+        const blob = media.blob ?? await readCachedRemoteBlob(media.remoteSource!);
+        if (cancelled || mine !== request.current) return;
+        const frame = await getRawDeveloper().develop({ sourceKey: `${media.id}:${blob.size}`, blob, settings: draft, maxLongEdge: PREVIEW_EDGE });
+        if (mine !== request.current) return;
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext("2d");
+        if (!canvas || !ctx) return;
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+        ctx.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, frame.width, frame.height), 0, 0);
+        setStatus("idle");
+      })().catch(() => {
+        if (mine === request.current) setStatus("error");
+      });
     }, 40);
-    return () => window.clearTimeout(timer);
-  }, [draft, media.id, media.blob, raw?.developedBy]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [draft, media.id, media.blob, media.remoteSource, raw?.developedBy]);
 
   if (!raw) return null;
   const format = rawFormatForFile(media.name);

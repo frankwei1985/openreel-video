@@ -2,6 +2,9 @@ import {
   createMulticamSource,
   findAudioOffset,
   findAudioOffsetStreaming,
+  isMediaSourceRef,
+  mediaSourceOf,
+  readMediaSourceBlob,
   wavBlobSource,
   type AudioChunkSource,
   flattenMulticam,
@@ -93,9 +96,11 @@ async function analyzeAudioOffsetsStreaming(
     const { extractAudioWav } = await import("@openreel/core/media");
     for (const [index, id] of mediaIds.entries()) {
       const media = items.find((m) => m.id === id);
-      if (!media?.blob) throw new Error(`${media?.name ?? id} needs its source media relinked.`);
+      const source = media ? mediaSourceOf(media) : null;
+      if (!media || !source) throw new Error(`${media?.name ?? id} needs its source media relinked.`);
       onProgress?.(`Reading audio of ${media.name} (${index + 1}/${mediaIds.length})`);
-      sources.push(await wavBlobSource(await extractAudioWav(media.blob, 0)));
+      const blob = isMediaSourceRef(source) ? await readMediaSourceBlob(source) : source;
+      sources.push(await wavBlobSource(await extractAudioWav(blob, 0)));
     }
   } catch {
     return null;
@@ -124,9 +129,10 @@ async function analyzeAudioOffsetsInMemory(
     const confidence: number[] = [];
     for (const [index, id] of mediaIds.entries()) {
       const media = items.find((m) => m.id === id);
-      if (!media?.blob) throw new Error(`${media?.name ?? id} needs its source media relinked.`);
+      const source = media ? mediaSourceOf(media) : null;
+      if (!media || !source) throw new Error(`${media?.name ?? id} needs its source media relinked.`);
       onProgress?.(`Reading audio of ${media.name} (${index + 1}/${mediaIds.length})`);
-      const buffer = await loadAudioBuffer(context, media.blob);
+      const buffer = await loadAudioBuffer(context, source);
       if (!buffer) throw new Error(`Could not decode audio for ${media.name}.`);
       const samples = buffer.getChannelData(0);
       if (!reference) {

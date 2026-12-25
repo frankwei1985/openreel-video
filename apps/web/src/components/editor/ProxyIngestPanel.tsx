@@ -104,7 +104,7 @@ export function useProxyRows(): ProxyRow[] {
             : entry?.status === "queued" || entry?.status === "encoding" || entry?.status === "error" ? entry.status : undefined;
           const file = nativeFiles[item.id];
           const state = proxyDisplayState(item, {
-            fullAvailable: !item.isPlaceholder && !item.isPending && Boolean(item.blob || item.fileHandle),
+            fullAvailable: !item.isPlaceholder && !item.isPending && Boolean(item.blob || item.fileHandle || item.remoteSource),
             proxyAvailable: !missing[item.id] && ((entry?.status === "ready" && !!entry.persisted) || file?.exists === true),
             job,
           });

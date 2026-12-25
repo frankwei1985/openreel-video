@@ -42,6 +42,8 @@ import { loadAudioBuffer } from "../../../utils/load-audio-buffer";
 import {
   MultiCamEngine,
   downloadBlob,
+  hasMediaSource,
+  mediaSourceOf,
   analyzeMulticamActivity,
   analyzeSileroVad,
   calibrateMulticamBleed,
@@ -757,7 +759,7 @@ const MultiCameraSession: React.FC = () => {
       try {
         for (const source of sources) {
           owner.ensureCurrent();
-          if (!source.media.blob) {
+          if (!hasMediaSource(source.media)) {
             throw new Error(
               `${source.angle.name} needs its source media relinked.`,
             );
@@ -765,7 +767,7 @@ const MultiCameraSession: React.FC = () => {
           setStatus(group.id, `Decoding ${source.angle.name}…`);
           const buffer = await loadAudioBuffer(
             audioContext,
-            source.media.blob,
+            mediaSourceOf(source.media)!,
             {
               audioTrackIndex: source.clip.audioTrackIndex,
               onProgress: ({ message }) => {
@@ -1179,7 +1181,7 @@ const MultiCameraSession: React.FC = () => {
           media: alignedSources.map((source) => ({
             id: source.media.id,
             name: source.media.sourceFile?.name ?? source.media.name,
-            size: source.media.sourceFile?.size ?? source.media.blob?.size ?? 0,
+            size: source.media.sourceFile?.size ?? source.media.blob?.size ?? source.media.remoteSource?.size ?? 0,
             lastModified: source.media.sourceFile?.lastModified ?? 0,
           })),
           activity,

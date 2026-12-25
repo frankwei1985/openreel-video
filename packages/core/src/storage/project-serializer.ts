@@ -1,4 +1,5 @@
 import { normalizeBins } from "../media/bins";
+import { hasMediaSource } from "../types/media-source";
 import { normalizeSmartBins } from "../media/smart-bins";
 import type { Project, MediaItem } from "../types";
 import type { IStorageEngine, MediaRecord } from "./types";
@@ -462,7 +463,7 @@ export class ProjectSerializer {
       );
 
       for (const item of project.mediaLibrary.items) {
-        if (!item.blob && !item.thumbnailUrl) {
+        if (!hasMediaSource(item) && !item.thumbnailUrl) {
           result.missingAssets!.push(item.id);
         }
       }

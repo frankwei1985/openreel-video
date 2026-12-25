@@ -1,9 +1,11 @@
+import { isMediaSourceRef } from "@openreel/core";
 import type {
   MediaImportService,
   WaveformGenerator,
   ProcessedMedia,
   WaveformData,
   MediaTrackInfo,
+  MediaSourceInput,
 } from "@openreel/core";
 import { backgroundTasks, type TrackContext } from "@openreel/core/tasks/task-registry";
 import { useProjectStore } from "../stores/project-store";
@@ -306,12 +308,13 @@ export class MediaBridge {
   }
 
   async generateThumbnailsForMedia(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaType: "video" | "audio" | "image",
     options: { pixelAspect?: number } = {},
   ): Promise<{ timestamp: number; dataUrl: string }[]> {
     const pixelAspect = options.pixelAspect ?? 1;
-    if (mediaType === "video" && Math.abs(pixelAspect - 1) > 1e-6) {
+    const canUseVideoElement = !isMediaSourceRef(file);
+    if (canUseVideoElement && mediaType === "video" && Math.abs(pixelAspect - 1) > 1e-6) {
       // The import service draws at the stored aspect; non-square pixels need the stretching path.
       return await this.generateVideoElementThumbnails(file, 10, 160, pixelAspect);
     }
@@ -331,13 +334,13 @@ export class MediaBridge {
         dataUrl: thumb.dataUrl || "",
       })).filter((t) => t.dataUrl);
 
-      if (mapped.length > 0 || mediaType !== "video") {
+      if (mapped.length > 0 || mediaType !== "video" || !canUseVideoElement) {
         return mapped;
       }
 
       return await this.generateVideoElementThumbnails(file, 10, 160);
     } catch {
-      if (mediaType === "video") {
+      if (mediaType === "video" && canUseVideoElement) {
         return await this.generateVideoElementThumbnails(file, 10, 160);
       }
       return [];
@@ -389,7 +392,7 @@ export class MediaBridge {
    * @returns WaveformData with peaks array proportional to duration
    */
   async generateWaveform(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaId: string,
     samplesPerSecond = 100,
     options: { enableCaching?: boolean; signal?: AbortSignal } = {},

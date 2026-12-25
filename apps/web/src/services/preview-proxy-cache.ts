@@ -69,7 +69,12 @@ function toNamedFile(original: Blob, name: string): File {
   return file;
 }
 const sameSource = (a: MediaItem, b: MediaItem) =>
-  a.blob === b.blob && a.fileHandle === b.fileHandle && a.originalUrl === b.originalUrl && !b.isPlaceholder;
+  a.blob === b.blob &&
+  a.remoteSource?.key === b.remoteSource?.key &&
+  a.remoteSource?.version === b.remoteSource?.version &&
+  a.fileHandle === b.fileHandle &&
+  a.originalUrl === b.originalUrl &&
+  !b.isPlaceholder;
 
 /** Preview-only, bounded memory cache. Originals never leave the project library. */
 export class PreviewProxyCache {
@@ -101,7 +106,8 @@ export class PreviewProxyCache {
   }
 
   request(item: MediaItem, preset: PreviewProxyPreset): void {
-    if (!this.project || item.type !== "video" || item.isPlaceholder || item.isPending) return;
+    // Object-storage sources stream through MediaBunny and have no local bytes to transcode.
+    if (!this.project || item.type !== "video" || item.isPlaceholder || item.isPending || !item.blob) return;
     const current = findMediaItem(this.project.mediaLibrary.items, item.id);
     if (!current || !sameSource(item, current)) return;
     this.remove(item.id);

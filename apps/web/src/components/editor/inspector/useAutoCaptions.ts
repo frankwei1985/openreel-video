@@ -1,6 +1,6 @@
 import { backgroundTasks } from "@openreel/core/tasks/task-registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SUBTITLE_STYLE_PRESETS, splitCaptionIntoSingleLineCues, type TranscriptionSegment, type Clip, type MediaItem } from "@openreel/core";
+import { SUBTITLE_STYLE_PRESETS, splitCaptionIntoSingleLineCues, mediaIdentityOf, mediaSourceOf, type TranscriptionSegment, type Clip, type MediaItem } from "@openreel/core";
 import { getReferenceCaptionStyle } from "./reference-caption-style";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
@@ -178,6 +178,8 @@ export function useAutoCaptions({ clipId, clipIds, sourceTrackId, sourceLabel, m
       return candidate && ["mediaId", "startTime", "duration", "inPoint", "outPoint", "speed", "audioTrackIndex"].every(key =>
         candidate[key as keyof Clip] === clip[key as keyof Clip]) &&
         current.getMediaItem(candidate.mediaId)?.blob === media.blob &&
+        current.getMediaItem(candidate.mediaId)?.remoteSource?.key === media.remoteSource?.key &&
+        current.getMediaItem(candidate.mediaId)?.remoteSource?.version === media.remoteSource?.version &&
         current.getMediaItem(candidate.mediaId)?.fileHandle === media.fileHandle;
     })) return false;
     if (!owner.sourceTrackId) return true;
@@ -357,25 +359,26 @@ export function useAutoCaptions({ clipId, clipIds, sourceTrackId, sourceLabel, m
       const allSegments: CaptionTranscriptSegment[] = [];
       // Retain only the preceding decode to reuse adjacent trims without
       // caching decoded audio for the entire track.
-      const decodeCache: { previous?: { blob: Blob; audioTrackIndex?: number; buffer: AudioBuffer } } = {};
+      const decodeCache: { previous?: { sourceId: string; audioTrackIndex?: number; buffer: AudioBuffer } } = {};
       for (let index = 0; index < owner.sources.length; index++) {
         const { clip, media: mediaItem } = owner.sources[index];
         const total = owner.sources.length;
         progressScope.current = { index, total };
-        const sourceBlob =
-          mediaItem.blob ??
+        const mediaSource =
+          mediaSourceOf(mediaItem) ??
           (mediaItem.fileHandle ? await mediaItem.fileHandle.getFile() : null);
-        if (!sourceBlob) {
+        if (!mediaSource) {
           throw new Error("Reconnect the source media before creating captions.");
         }
+        const sourceId = mediaIdentityOf(mediaSource);
         if (request !== generation.current) return;
         if (!audioContext) {
           audioContext = new AudioContext();
           audioContextRef.current = audioContext;
         }
         const previousDecode = decodeCache.previous;
-        const audioBuffer: AudioBuffer | null = previousDecode?.blob === sourceBlob && previousDecode.audioTrackIndex === clip.audioTrackIndex
-          ? previousDecode.buffer : await loadAudioBuffer(audioContext, sourceBlob, {
+        const audioBuffer: AudioBuffer | null = previousDecode?.sourceId === sourceId && previousDecode.audioTrackIndex === clip.audioTrackIndex
+          ? previousDecode.buffer : await loadAudioBuffer(audioContext, mediaSource, {
           audioTrackIndex: clip.audioTrackIndex,
           onProgress: (next) => {
             if (request !== generation.current) return;
@@ -385,7 +388,7 @@ export function useAutoCaptions({ clipId, clipIds, sourceTrackId, sourceLabel, m
         });
         if (!audioBuffer)
           throw new Error("The selected clip audio could not be decoded.");
-        decodeCache.previous = { blob: sourceBlob, audioTrackIndex: clip.audioTrackIndex, buffer: audioBuffer };
+        decodeCache.previous = { sourceId, audioTrackIndex: clip.audioTrackIndex, buffer: audioBuffer };
 
         if (request !== generation.current) return;
         if (!sourceIsCurrent(owner)) throw new Error("The source clip changed. Generate captions again.");

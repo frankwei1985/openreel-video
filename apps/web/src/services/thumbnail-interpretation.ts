@@ -1,4 +1,4 @@
-import type { MediaItem, Project } from "@openreel/core";
+import { hasMediaSource, mediaIdentityOf, mediaSourceOf, type MediaItem, type MediaSourceInput, type Project } from "@openreel/core";
 import { effectivePixelAspect, thumbnailsNeedRefresh } from "@openreel/core/media/interpretation";
 
 /**
@@ -9,7 +9,7 @@ import { effectivePixelAspect, thumbnailsNeedRefresh } from "@openreel/core/medi
  */
 export interface ThumbnailRegenerator {
   generateThumbnailsForMedia(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaType: "video" | "audio" | "image",
     options?: { pixelAspect?: number },
   ): Promise<{ timestamp: number; dataUrl: string }[]>;
@@ -20,21 +20,30 @@ export interface ProjectHandle {
   setProject(project: Project): void;
 }
 
-/** Items whose stored thumbnails need regenerating (video with a decodable blob). */
+/**
+ * Items whose stored thumbnails need regenerating: videos with a readable source whose
+ * interpretation changed, plus object-storage videos that have no usable thumbnail yet
+ * (their remote object is read with HTTP ranges instead of a local blob).
+ */
 export function staleThumbnailItems(project: Project): MediaItem[] {
-  return project.mediaLibrary.items.filter((item) => item.blob !== null && thumbnailsNeedRefresh(item));
+  return project.mediaLibrary.items.filter((item) =>
+    hasMediaSource(item) && (
+      thumbnailsNeedRefresh(item) ||
+      (Boolean(item.remoteSource) && (!item.thumbnailUrl || item.thumbnailUrl.startsWith("blob:")))
+    ),
+  );
 }
 
 const inFlight = new Set<string>();
-/** Failed attempts back off instead of being final, and are forgotten when the item's blob changes. */
-const failed = new Map<string, { blob: Blob; at: number }>();
+/** Failed attempts back off instead of being final, and are forgotten when the item's source changes. */
+const failed = new Map<string, { sourceId: string; at: number }>();
 export const THUMBNAIL_RETRY_BACKOFF_MS = 30_000;
 export const THUMBNAIL_CONCURRENCY = 2;
 
-function recentlyFailed(key: string, blob: Blob): boolean {
+function recentlyFailed(key: string, sourceId: string): boolean {
   const entry = failed.get(key);
   if (!entry) return false;
-  if (entry.blob !== blob || Date.now() - entry.at >= THUMBNAIL_RETRY_BACKOFF_MS) {
+  if (entry.sourceId !== sourceId || Date.now() - entry.at >= THUMBNAIL_RETRY_BACKOFF_MS) {
     failed.delete(key);
     return false;
   }
@@ -47,20 +56,23 @@ export async function refreshStaleThumbnails(handle: ProjectHandle, bridge: Thum
   const run = async (item: MediaItem): Promise<void> => {
     const pixelAspect = effectivePixelAspect(item);
     const key = `${item.id}:${pixelAspect}`;
-    if (!item.blob || inFlight.has(key) || recentlyFailed(key, item.blob)) return;
-    const blob = item.blob;
+    const source = mediaSourceOf(item);
+    if (!source) return;
+    const sourceId = mediaIdentityOf(source);
+    if (inFlight.has(key) || recentlyFailed(key, sourceId)) return;
     inFlight.add(key);
     try {
-      const thumbs = await bridge.generateThumbnailsForMedia(blob, "video", { pixelAspect });
+      const thumbs = await bridge.generateThumbnailsForMedia(source, "video", { pixelAspect });
       if (thumbs.length === 0) {
-        failed.set(key, { blob, at: Date.now() });
+        failed.set(key, { sourceId, at: Date.now() });
         return;
       }
       const project = handle.getProject();
       const index = project.mediaLibrary.items.findIndex((m) => m.id === item.id);
       const current = project.mediaLibrary.items[index];
+      const currentSource = current ? mediaSourceOf(current) : null;
       // Skip if the item changed under us (relinked, or the interpretation moved on again).
-      if (!current || current.blob !== item.blob || Math.abs(effectivePixelAspect(current) - pixelAspect) > 1e-6) return;
+      if (!current || !currentSource || mediaIdentityOf(currentSource) !== sourceId || Math.abs(effectivePixelAspect(current) - pixelAspect) > 1e-6) return;
       const { thumbnailPixelAspect: _previous, ...rest } = current;
       const next: MediaItem = {
         ...rest,
@@ -73,7 +85,7 @@ export async function refreshStaleThumbnails(handle: ProjectHandle, bridge: Thum
       items[index] = next;
       handle.setProject({ ...project, mediaLibrary: { ...project.mediaLibrary, items } });
     } catch {
-      failed.set(key, { blob, at: Date.now() });
+      failed.set(key, { sourceId, at: Date.now() });
     } finally {
       inFlight.delete(key);
     }

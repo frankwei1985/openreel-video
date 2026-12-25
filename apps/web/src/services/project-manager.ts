@@ -236,7 +236,8 @@ class ProjectManager {
     // JSON cannot retain a Blob or a live file handle. Legacy saves contain
     // truthy {} values here, which otherwise hide the existing relink controls.
     return { ...project, mediaLibrary: { ...project.mediaLibrary,
-      items: project.mediaLibrary.items.map(item => ({ ...item, blob: null, fileHandle: null, isPlaceholder: true })),
+      // Object-storage media keeps its remote reference, so it is online without local bytes.
+      items: project.mediaLibrary.items.map(item => ({ ...item, blob: null, fileHandle: null, isPlaceholder: !item.remoteSource })),
     } };
   }
 

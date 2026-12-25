@@ -533,7 +533,7 @@ export const MusicLibraryPanel: React.FC<{ source?: "music" | "sfx" }> = ({
             (media) =>
               media.metadata.soundLibraryId === sound.id &&
               !media.isPlaceholder &&
-              (media.blob || media.fileHandle),
+              (media.blob || media.fileHandle || media.remoteSource),
           );
         let mediaId = existing?.id;
         if (!mediaId) {

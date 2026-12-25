@@ -5,7 +5,7 @@ import type { ProjectState } from "../project-store";
 import { createEmptyProject } from "./project-helpers";
 import { createMediaSlice } from "./media-slice";
 
-const { bridge, saveMediaBlob, warning } = vi.hoisted(() => ({
+const { bridge, saveMediaBlob, warning, errorToast, uploadMediaToVault, rawImport, objectStorage, privacy } = vi.hoisted(() => ({
   bridge: {
     isInitialized: vi.fn(() => true),
     importFile: vi.fn(),
@@ -13,6 +13,11 @@ const { bridge, saveMediaBlob, warning } = vi.hoisted(() => ({
   },
   saveMediaBlob: vi.fn(async () => {}),
   warning: vi.fn(),
+  errorToast: vi.fn(),
+  uploadMediaToVault: vi.fn(),
+  rawImport: vi.fn(),
+  objectStorage: { enabled: false },
+  privacy: { enabled: false },
 }));
 
 vi.mock("../../bridges/media-bridge", () => ({
@@ -23,7 +28,19 @@ vi.mock("../../services/media-storage", () => ({
   saveMediaBlob,
   deleteMediaBlob: vi.fn(async () => {}),
 }));
-vi.mock("../notification-store", () => ({ toast: { warning } }));
+vi.mock("../notification-store", () => ({ toast: { warning, error: errorToast } }));
+vi.mock("../../services/media-vault", () => ({
+  uploadMediaToVault: (...args: unknown[]) => uploadMediaToVault(...args),
+}));
+vi.mock("../../services/object-storage-mode", () => ({
+  isObjectStorageMediaEnabled: () => objectStorage.enabled,
+}));
+vi.mock("../../services/privacy-mode", () => ({
+  isPrivacyMode: () => privacy.enabled,
+}));
+vi.mock("../../services/raw-import", () => ({
+  buildRawMediaItem: (...args: unknown[]) => rawImport(...args),
+}));
 
 const decodedAudio = () => ({
   success: true,
@@ -107,6 +124,10 @@ describe("Media slice asynchronous imports", () => {
     vi.clearAllMocks();
     bridge.importFile.mockReset();
     saveMediaBlob.mockReset().mockResolvedValue(undefined);
+    uploadMediaToVault.mockReset();
+    rawImport.mockReset();
+    objectStorage.enabled = false;
+    privacy.enabled = false;
   });
 
   it("retains the recorded audio stream count on import and replacement", async () => {
@@ -295,6 +316,205 @@ describe("Media slice asynchronous imports", () => {
       "Media could not be saved in browser storage",
       expect.stringContaining("clip.wav"),
     );
+    consoleError.mockRestore();
+  });
+
+  it("keeps object-storage media remote-only without a local blob copy", async () => {
+    objectStorage.enabled = true;
+    bridge.importFile.mockResolvedValueOnce(decodedAudio());
+    uploadMediaToVault.mockResolvedValueOnce({
+      kind: "remote",
+      key: "media/abc",
+      url: "/v1/media/media/abc",
+      version: 1,
+      size: 3,
+      type: "audio/wav",
+      name: "ocean.wav",
+    });
+    const store = createMediaStore();
+
+    const imported = await store.getState().importMedia(new File(["a"], "ocean.wav"));
+
+    expect(imported.success).toBe(true);
+    expect(uploadMediaToVault).toHaveBeenCalledOnce();
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBeNull();
+    expect(item.remoteSource).toMatchObject({ kind: "remote", key: "media/abc", version: 1 });
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+    // The remote reference survives a project JSON round trip so restoration stays online.
+    const restored = JSON.parse(JSON.stringify(store.getState().project)).mediaLibrary.items[0];
+    expect(restored.remoteSource).toMatchObject({ key: "media/abc", version: 1 });
+    expect(restored.blob).not.toBeInstanceOf(Blob);
+  });
+
+  it("fails closed in privacy mode when object storage upload fails", async () => {
+    objectStorage.enabled = true;
+    privacy.enabled = true;
+    bridge.importFile.mockResolvedValueOnce(decodedAudio());
+    uploadMediaToVault.mockRejectedValueOnce(new Error("vault down"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = createMediaStore();
+    const before = store.getState().project;
+
+    const result = await store.getState().importMedia(new File(["a"], "secret.wav"));
+
+    expect(result.success).toBe(false);
+    expect(store.getState().project).toBe(before);
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
+  });
+
+  it("falls back to local media when object storage upload fails outside privacy mode", async () => {
+    objectStorage.enabled = true;
+    bridge.importFile.mockResolvedValueOnce(decodedAudio());
+    uploadMediaToVault.mockRejectedValueOnce(new Error("vault down"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = createMediaStore();
+    const file = new File(["a"], "clip.wav");
+
+    const result = await store.getState().importMedia(file);
+
+    expect(result.success).toBe(true);
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBe(file);
+    expect(item.remoteSource).toBeUndefined();
+    expect(saveMediaBlob).toHaveBeenCalledOnce();
+    expect(warning).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
+  });
+
+  it("uploads replacement media and clears the local blob in object-storage mode", async () => {
+    objectStorage.enabled = true;
+    bridge.importFile.mockResolvedValueOnce(decodedAudio());
+    uploadMediaToVault.mockResolvedValueOnce({
+      kind: "remote",
+      key: "media/replaced",
+      url: "/v1/media/media/replaced",
+      version: 1,
+      size: 11,
+      type: "audio/wav",
+      name: "relinked.wav",
+    });
+    const initial = createEmptyProject("Relink");
+    initial.mediaLibrary.items.push(originalMedia());
+    const store = createMediaStore(initial);
+
+    const result = await store.getState().replaceMediaAsset("existing-media", new File(["replacement"], "relinked.wav"));
+
+    expect(result.success).toBe(true);
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBeNull();
+    expect(item.remoteSource).toMatchObject({ key: "media/replaced" });
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+  });
+
+  it("keeps sound-library imports remote-only while preserving provenance", async () => {
+    objectStorage.enabled = true;
+    bridge.importFile.mockResolvedValueOnce(decodedAudio());
+    uploadMediaToVault.mockResolvedValueOnce({
+      kind: "remote",
+      key: "media/sound",
+      url: "/v1/media/media/sound",
+      version: 2,
+      size: 1,
+      type: "audio/wav",
+      name: "bed.wav",
+    });
+    const store = createMediaStore();
+
+    const imported = await store.getState().importMedia(new File(["a"], "bed.wav"), undefined, { soundLibraryId: "music-cinematic-bed" });
+
+    expect(imported.success).toBe(true);
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBeNull();
+    expect(item.remoteSource).toMatchObject({ key: "media/sound", version: 2 });
+    expect(item.metadata.soundLibraryId).toBe("music-cinematic-bed");
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+  });
+
+  const rawItem = (blob: File) => ({
+    id: "raw-id",
+    name: "photo.dng",
+    type: "image",
+    fileHandle: null,
+    blob,
+    raw: { developedBy: "openreel", settings: {} },
+    metadata: {
+      duration: 0,
+      width: 64,
+      height: 48,
+      frameRate: 0,
+      codec: "dng",
+      sampleRate: 0,
+      channels: 0,
+      fileSize: blob.size,
+    },
+    thumbnailUrl: null,
+    waveformData: null,
+    isPlaceholder: false,
+  });
+
+  it("uploads camera RAW to object storage and keeps it remote-only", async () => {
+    objectStorage.enabled = true;
+    const rawBlob = new File([new Uint8Array([1, 2, 3])], "photo.dng");
+    rawImport.mockResolvedValueOnce({ item: rawItem(rawBlob) });
+    uploadMediaToVault.mockResolvedValueOnce({
+      kind: "remote",
+      key: "media/raw",
+      url: "/v1/media/media/raw",
+      version: 1,
+      size: 3,
+      type: "image/x-adobe-dng",
+      name: "photo.dng",
+    });
+    const store = createMediaStore();
+
+    const result = await store.getState().importMedia(rawBlob);
+
+    expect(result.success).toBe(true);
+    expect(uploadMediaToVault).toHaveBeenCalledWith(rawBlob, expect.objectContaining({ name: "photo.dng" }));
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBeNull();
+    expect(item.remoteSource).toMatchObject({ key: "media/raw", type: "image/x-adobe-dng" });
+    expect(item.raw?.developedBy).toBe("openreel");
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+  });
+
+  it("aborts RAW import in privacy mode when object storage upload fails", async () => {
+    objectStorage.enabled = true;
+    privacy.enabled = true;
+    const rawBlob = new File([new Uint8Array([1, 2, 3])], "photo.dng");
+    rawImport.mockResolvedValueOnce({ item: rawItem(rawBlob) });
+    uploadMediaToVault.mockRejectedValueOnce(new Error("vault down"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = createMediaStore();
+
+    const result = await store.getState().importMedia(rawBlob);
+
+    expect(result.success).toBe(false);
+    expect(store.getState().project.mediaLibrary.items).toHaveLength(0);
+    expect(saveMediaBlob).not.toHaveBeenCalled();
+    expect(errorToast).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
+  });
+
+  it("keeps RAW local when object storage upload fails outside privacy mode", async () => {
+    objectStorage.enabled = true;
+    const rawBlob = new File([new Uint8Array([1, 2, 3])], "photo.dng");
+    rawImport.mockResolvedValueOnce({ item: rawItem(rawBlob) });
+    uploadMediaToVault.mockRejectedValueOnce(new Error("vault down"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = createMediaStore();
+
+    const result = await store.getState().importMedia(rawBlob);
+
+    expect(result.success).toBe(true);
+    const item = store.getState().project.mediaLibrary.items[0];
+    expect(item.blob).toBe(rawBlob);
+    expect(item.remoteSource).toBeUndefined();
+    expect(saveMediaBlob).toHaveBeenCalledOnce();
+    expect(warning).toHaveBeenCalledOnce();
     consoleError.mockRestore();
   });
 });

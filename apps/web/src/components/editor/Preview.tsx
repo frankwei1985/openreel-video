@@ -989,7 +989,7 @@ export const Preview: React.FC = () => {
   const decodeAudioBufferCached = async (
     cacheKey: string,
     audioContext: AudioContext | BaseAudioContext,
-    blob: Blob,
+    blob: MediaSourceInput,
     audioTrackIndex: number,
     sourceChannels?: number,
     wide = false,
@@ -4071,6 +4071,10 @@ export const Preview: React.FC = () => {
             if (mediaItem?.type === "image" && clipNeedsFrameProcessing(clip.id, clip)) {
               return { canUse: false, clips: [] };
             }
+            // Object-storage clips stream through MediaBunny; a <video src> needs local bytes.
+            if (mediaItem?.type === "video" && !mediaItem.blob) {
+              return { canUse: false, clips: [] };
+            }
             if (mediaItem?.blob && mediaItem.type === "video") {
               const clipSpeed = speedEngine.getClipSpeed(clip.id);
               const isReverse = speedEngine.isReverse(clip.id);
@@ -4219,7 +4223,7 @@ export const Preview: React.FC = () => {
         if (imageReloads.has(clipId) || imageBitmapCache.has(clipId)) return;
         const clipMedia = imageClips.find((entry) => entry.clip.id === clipId);
         const item = clipMedia ? getMediaItem(clipMedia.clip.mediaId) : undefined;
-        if (item?.type !== "image" || !item.blob) return;
+        if (item?.type !== "image" || !hasMediaSource(item)) return;
         imageReloads.add(clipId);
         createMediaImageBitmap(item)
           .then((bitmap) => {
@@ -4240,7 +4244,7 @@ export const Preview: React.FC = () => {
           if (!stale) continue;
           imageBitmapCache.delete(clip.id);
         }
-        if (mediaItem?.type === "image" && mediaItem.blob) {
+        if (mediaItem?.type === "image" && hasMediaSource(mediaItem)) {
           try {
             const bitmap = await createMediaImageBitmap(mediaItem);
             if (!isCurrentPlayback()) { bitmap.close(); return () => {}; }
@@ -5263,7 +5267,7 @@ export const Preview: React.FC = () => {
     ) => {
       try {
         const mediaItem = getMediaItem(clip.mediaId);
-        if (!mediaItem?.blob) {
+        if (!mediaItem || !hasMediaSource(mediaItem)) {
           const clipEndTime = clip.startTime + clip.duration;
           const nextResult = findClipAtTime(clipEndTime);
           if (nextResult && clipEndTime < actualEndTime && isActive) {
@@ -5283,8 +5287,9 @@ export const Preview: React.FC = () => {
           const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
 
           previewProxyCache.noteDecode(clip.mediaId, mediaItem.blob);
+          const mediaSource = mediaSourceOf(mediaItem)!;
           // ProRes and friends: frames come from the desktop sidecar, no proxy needed.
-          const nativeSource = await claimNativeSource(mediaItem.blob);
+          const nativeSource = isMediaSourceRef(mediaSource) ? null : await claimNativeSource(mediaSource);
           let input: { [Symbol.dispose]?: () => void };
           let videoTrack: { computeDuration(): Promise<number> };
           let webTrack: InputVideoTrack | null = null;
@@ -5293,7 +5298,7 @@ export const Preview: React.FC = () => {
             videoTrack = { computeDuration: async () => nativeSource.duration };
           } else {
             const mediabunnyInput = new Input({
-              source: createMediaSource(mediaItem.blob),
+              source: createMediaSource(mediaSource),
               formats: ALL_FORMATS,
             });
             input = mediabunnyInput;
@@ -5653,7 +5658,7 @@ export const Preview: React.FC = () => {
       trackIndex: number,
     ) => {
       const mediaItem = getMediaItem(clip.mediaId);
-      if (!mediaItem?.blob) {
+      if (!mediaItem || !hasMediaSource(mediaItem)) {
         return null;
       }
 
@@ -5670,7 +5675,8 @@ export const Preview: React.FC = () => {
         const { Input, ALL_FORMATS, CanvasSink } = mediabunny;
 
         previewProxyCache.noteDecode(clip.mediaId, mediaItem.blob);
-        const nativeSource = await claimNativeSource(mediaItem.blob);
+        const mediaSource = mediaSourceOf(mediaItem)!;
+        const nativeSource = isMediaSourceRef(mediaSource) ? null : await claimNativeSource(mediaSource);
         if (nativeSource) {
           if (!isActive) return null;
           return {
@@ -5682,7 +5688,7 @@ export const Preview: React.FC = () => {
           };
         }
         const input = new Input({
-          source: createMediaSource(mediaItem.blob),
+          source: createMediaSource(mediaSource),
           formats: ALL_FORMATS,
         });
 
@@ -5856,7 +5862,7 @@ export const Preview: React.FC = () => {
           const clip = clipById.get(candidate.id);
           if (!clip || !mediaClipHasVisual(clip)) return false;
           const media = getMediaItem(clip.mediaId);
-          return Boolean(media?.blob) && media?.type !== "image";
+          return Boolean(media && hasMediaSource(media)) && media?.type !== "image";
         },
       });
       // Warm each upcoming transition once, early enough that it finishes well before its first frame renders
@@ -5922,7 +5928,7 @@ export const Preview: React.FC = () => {
           if (imageBitmapCacheRef.current.has(clip.id)) continue;
 
           const mediaItem = getMediaItem(clip.mediaId);
-          if (mediaItem?.type === "image" && mediaItem.blob) {
+          if (mediaItem?.type === "image" && hasMediaSource(mediaItem)) {
             try {
               const bitmap = await createMediaImageBitmap(mediaItem);
               imageBitmapCacheRef.current.set(clip.id, bitmap);
@@ -6623,7 +6629,7 @@ export const Preview: React.FC = () => {
               if (
                 !cachedBitmap &&
                 clipMedia?.type === "image" &&
-                clipMedia.blob instanceof Blob &&
+                hasMediaSource(clipMedia) &&
                 !failedImageDecodesRef.current.has(clip.id)
               ) {
                 try {

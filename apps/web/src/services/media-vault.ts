@@ -93,7 +93,7 @@ function readUserId(): string | null {
  * (`createMediaSource(ref, { requestInit })`): carries the identity header the vault requires and
  * keeps the response out of the browser HTTP cache.
  */
-export function vaultRequestInit(): RequestInit {
+export function vaultRequestInit(): globalThis.RequestInit {
   return { cache: "no-store", headers: authHeaders() };
 }
 
@@ -123,12 +123,18 @@ const EXTENSION_MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
+  dng: "image/x-adobe-dng",
 };
 
 /** The vault rejects unknown MIME types, so fall back to the extension when the browser reports none. */
 function mediaTypeOf(file: Blob, name: string): string {
-  if (file.type) return file.type;
+  const declared = file.type.split(";")[0].trim().toLowerCase();
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  // Camera RAW DNG is stored byte-for-byte; its MIME type varies between browsers, so normalise it.
+  if (extension === "dng" && (!declared || declared === "image/dng" || declared === "image/x-adobe-dng" || declared === "application/octet-stream")) {
+    return "image/x-adobe-dng";
+  }
+  if (declared) return declared;
   return EXTENSION_MIME[extension] ?? "application/octet-stream";
 }
 

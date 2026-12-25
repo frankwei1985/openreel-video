@@ -45,6 +45,7 @@ import type {
   ClipColorGrading,
   MotionComposition,
   MotionCompositionInstance,
+  MediaSourceRef,
 } from "@openreel/core";
 import {
   ActionHistory,
@@ -90,7 +91,10 @@ import {
 } from "../services/auto-save";
 import { useEngineStore } from "./engine-store";
 import { useSettingsStore } from "./settings-store";
-import { useNotificationStore } from "./notification-store";
+import { toast, useNotificationStore } from "./notification-store";
+import { translateNow } from "@openreel/i18n/translate";
+import { isObjectStorageMediaEnabled } from "../services/object-storage-mode";
+import { uploadMediaToVault } from "../services/media-vault";
 import {
   createEmptyProject,
   calculateTimelineDuration,
@@ -2163,12 +2167,32 @@ export const useProjectStore = create<ProjectState>()(
 
         const file = new File([blob], name, { type: blob.type || "image/png" });
 
+        // Object-storage mode: generated stills live in the vault like imported media.
+        // Privacy mode is fail-closed (the task fails); otherwise fall back to the local copy.
+        let remoteSource: MediaSourceRef | undefined;
+        if (isObjectStorageMediaEnabled()) {
+          try {
+            remoteSource = await uploadMediaToVault(file);
+            if (!ownsSource()) return false;
+          } catch (uploadError) {
+            if (!ownsSource()) return false;
+            const message = uploadError instanceof Error ? uploadError.message : translateNow("Upload failed");
+            console.error("[ProjectStore] Failed to upload KieAI result to object storage:", uploadError);
+            if (isPrivacyMode()) throw new Error(message);
+            toast.warning(
+              translateNow("Media could not be uploaded to object storage"),
+              translateNow("The file stays in this browser only; reloading the page may lose it."),
+            );
+          }
+        }
+
         const updatedItem: MediaItem = {
           id: mediaId,
           name,
           type: "image",
           fileHandle: null,
-          blob: file,
+          blob: remoteSource ? null : file,
+          ...(remoteSource ? { remoteSource } : {}),
           metadata: {
             duration: 0,
             width,
@@ -2199,10 +2223,12 @@ export const useProjectStore = create<ProjectState>()(
           },
         });
 
-        try {
-          await saveMediaBlob(project.id, mediaId, file, updatedItem.metadata);
-        } catch (err) {
-          console.error("[ProjectStore] Failed to persist KieAI result blob:", err);
+        if (!remoteSource) {
+          try {
+            await saveMediaBlob(project.id, mediaId, file, updatedItem.metadata);
+          } catch (err) {
+            console.error("[ProjectStore] Failed to persist KieAI result blob:", err);
+          }
         }
         return true;
       },

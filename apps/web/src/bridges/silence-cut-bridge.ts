@@ -1,5 +1,6 @@
-import { getAudioEngine, planSilenceCut } from "@openreel/core";
+import { getAudioEngine, hasMediaSource, mediaIdentityOf, mediaSourceOf, planSilenceCut } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
+import { loadAudioBuffer } from "../utils/load-audio-buffer";
 
 export interface SilenceSettings {
   threshold: number;
@@ -55,15 +56,15 @@ export class SilenceCutBridge {
     }
 
     const mediaItem = store.getMediaItem(clip.mediaId);
-    if (!mediaItem?.blob) {
+    if (!mediaItem || !hasMediaSource(mediaItem)) {
       throw new Error("Media blob not found");
     }
 
     onProgress?.(10, "Loading audio...");
 
     const audioContext = this.getAudioContext();
-    const arrayBuffer = await mediaItem.blob.arrayBuffer();
-    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+    const audioBuffer = await loadAudioBuffer(audioContext, mediaSourceOf(mediaItem)!);
+    if (!audioBuffer) throw new Error("Media audio could not be decoded");
 
     onProgress?.(30, "Detecting silence...");
 
@@ -134,9 +135,10 @@ export class SilenceCutBridge {
   async countSilences(clipId: string, settings: SilenceSettings): Promise<number | null> {
     const store = useProjectStore.getState();
     const clip = store.getClip(clipId);
-    const blob = clip ? store.getMediaItem(clip.mediaId)?.blob : undefined;
-    if (!clip || !blob || blob.size > SilenceCutBridge.PREVIEW_MAX_BYTES) return null;
-    const key = `${clipId}:${blob.size}:${clip.inPoint ?? 0}:${clip.outPoint ?? ""}:${settings.threshold}:${settings.minSilenceDuration}`;
+    const media = clip ? store.getMediaItem(clip.mediaId) : undefined;
+    const source = media ? mediaSourceOf(media) : null;
+    if (!clip || !source || source.size > SilenceCutBridge.PREVIEW_MAX_BYTES) return null;
+    const key = `${clipId}:${mediaIdentityOf(source)}:${clip.inPoint ?? 0}:${clip.outPoint ?? ""}:${settings.threshold}:${settings.minSilenceDuration}`;
     const cached = this.previewCache.get(key);
     if (cached !== undefined) return cached;
     const result = await this.analyzeClip(clipId, settings);

@@ -1,6 +1,8 @@
 import { v4 as uuidv4 } from "uuid";
 import { claimNativeSource, isNativeContainerFile } from "./native-frame-source";
 import { classifyProMedia, proMediaProxyNotice, proMediaWebMessage } from "./pro-media";
+import { isMediaSourceRef, type MediaSourceInput } from "../types/media-source";
+import { readMediaSourceBlob } from "./media-source";
 
 /** Import warning for a video the browser cannot decode (ProRes, DNxHD...); the UI shows it as a toast. */
 export const CODEC_UNSUPPORTED_WARNING =
@@ -676,7 +678,7 @@ export class MediaImportService {
   }
 
   async generateThumbnailsForMedia(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaType: "video" | "audio" | "image",
     options: { count?: number; width?: number } = {},
   ): Promise<ThumbnailResult[]> {
@@ -692,7 +694,9 @@ export class MediaImportService {
 
     if (mediaType === "image") {
       const img = new Image();
-      const objectUrl = URL.createObjectURL(file);
+      // An image decodes as one whole element, so a remote still is fetched once.
+      const blob = isMediaSourceRef(file) ? await readMediaSourceBlob(file) : file;
+      const objectUrl = URL.createObjectURL(blob);
 
       await new Promise<void>((resolve, reject) => {
         img.onload = () => {
@@ -725,7 +729,7 @@ export class MediaImportService {
   }
 
   async generateWaveformForMedia(
-    file: File | Blob,
+    file: MediaSourceInput,
     samplesPerSecond = 100,
   ): Promise<WaveformData | null> {
     if (!this.initialized) {

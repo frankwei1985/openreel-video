@@ -1,4 +1,4 @@
-import type { MediaItem, Subtitle } from "@openreel/core";
+import { readMediaSourceBlob, type MediaItem, type Subtitle } from "@openreel/core";
 import { backgroundTasks } from "@openreel/core/tasks/task-registry";
 import { loadAudioBuffer } from "../../utils/load-audio-buffer";
 import { audioBufferToWhisperSamples } from "../../utils/whisper-audio";
@@ -11,7 +11,10 @@ interface WorkerChunk {
 }
 
 export const mediaBlobOf = async (media: MediaItem): Promise<Blob | null> =>
-  media.blob ?? (media.fileHandle ? await media.fileHandle.getFile().catch(() => null) : null);
+  media.blob ??
+  (media.remoteSource
+    ? await readMediaSourceBlob(media.remoteSource).catch(() => null)
+    : media.fileHandle ? await media.fileHandle.getFile().catch(() => null) : null);
 
 /** Whisper phrase chunks as cues in source seconds (word timings inside a phrase are estimated by the transcript model). */
 export function chunksToCues(chunks: readonly WorkerChunk[], duration: number, idPrefix: string): Subtitle[] {

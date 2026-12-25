@@ -28,6 +28,7 @@ import { useProjectStore } from "../../../stores/project-store";
 import {
   getBeatDetectionEngine,
   getAutoEditService,
+  readMediaSourceBlob,
   type AutoEditOptions,
   type AutoEditResult,
   type CutMode,
@@ -129,12 +130,13 @@ export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ onClose }) => {
           .project.mediaLibrary.items.find(
             (m) => m.id === audioClip.mediaId,
           );
-        if (!mediaItem?.blob) {
+        if (!mediaItem || (!mediaItem.blob && !mediaItem.remoteSource)) {
           setError(translateNow("Audio file not loaded"));
           setAnalyzing(false);
           return;
         }
-        beatAnalysis = await beatEngine.analyzeFromBlob(mediaItem.blob);
+        const audioBlob = mediaItem.blob ?? await readMediaSourceBlob(mediaItem.remoteSource!);
+        beatAnalysis = await beatEngine.analyzeFromBlob(audioBlob);
       }
 
       const options: AutoEditOptions = {

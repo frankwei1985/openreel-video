@@ -61,7 +61,9 @@ export function compoundAudioSignature(project: Project): string {
     const id = getCompoundClipId(clip),
       item = media.get(clip.mediaId);
     let content: unknown = [
-      sourceId(item?.blob ?? null),
+      item?.remoteSource
+        ? `remote:${item.remoteSource.key}@${item.remoteSource.version}:${item.remoteSource.size}:${item.remoteSource.type}`
+        : sourceId(item?.blob ?? null),
       item?.metadata.hasAudio,
       item?.metadata.channels,
       item?.metadata.sampleRate,

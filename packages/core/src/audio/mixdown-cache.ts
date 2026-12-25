@@ -110,8 +110,11 @@ function mediaHash(project: Project, ids: ReadonlySet<string>): string {
   const parts: string[] = [];
   for (const item of project.mediaLibrary.items) {
     if (!ids.has(item.id)) continue;
+    const bytes = item.remoteSource
+      ? `remote:${item.remoteSource.key}@${item.remoteSource.version}:${item.remoteSource.size}:${item.remoteSource.type}`
+      : blobId(item.blob);
     parts.push(
-      `${hashOf(item, () => [item.id, item.name, item.type, item.metadata, item.isPlaceholder, item.sourceFile, item.channelPreset])}:${blobId(item.blob)}`,
+      `${hashOf(item, () => [item.id, item.name, item.type, item.metadata, item.isPlaceholder, item.sourceFile, item.channelPreset])}:${bytes}`,
     );
   }
   return parts.join(",");

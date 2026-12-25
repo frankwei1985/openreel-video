@@ -2,6 +2,9 @@ import {
   clipSpectralRegions,
   getSharedSpectralRepairCache,
   getSpectralBackend,
+  hasMediaSource,
+  mediaIdentityOf,
+  mediaSourceOf,
   planSpectralRegionsAction,
   spectralRegionsKey,
   type Clip,
@@ -46,15 +49,16 @@ function findMedia(clip: Clip): MediaItem | undefined {
 export function loadSpectralSource(clipId: string): Promise<SpectralSource> {
   const clip = findClip(clipId);
   const media = clip ? findMedia(clip) : undefined;
-  if (!clip || !media?.blob) return Promise.reject(new Error("This clip has no audio to edit."));
-  if (media.blob.size > MAX_DECODE_BYTES) return Promise.reject(new Error("This file is too large to open in the spectral editor."));
-  const key = `${media.id}:${media.blob.size}:${clip.audioTrackIndex ?? 0}`;
+  if (!clip || !media || !hasMediaSource(media)) return Promise.reject(new Error("This clip has no audio to edit."));
+  const source = mediaSourceOf(media)!;
+  if (source.size > MAX_DECODE_BYTES) return Promise.reject(new Error("This file is too large to open in the spectral editor."));
+  const key = `${media.id}:${mediaIdentityOf(source)}:${clip.audioTrackIndex ?? 0}`;
   let job = sources.get(key);
   if (!job) {
     const rate = useProjectStore.getState().project.settings.sampleRate || 48000;
     job = (async () => {
       const context = new OfflineAudioContext(2, 1, rate);
-      const buffer = await loadAudioBuffer(context, media.blob as Blob, { audioTrackIndex: clip.audioTrackIndex ?? 0 });
+      const buffer = await loadAudioBuffer(context, source, { audioTrackIndex: clip.audioTrackIndex ?? 0 });
       if (!buffer) throw new Error("This clip has no decodable audio.");
       return { key, buffer, duration: buffer.duration, sampleRate: buffer.sampleRate };
     })();

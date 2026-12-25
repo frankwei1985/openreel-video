@@ -1,6 +1,7 @@
 import type { FrameRequest } from "@openreel/agent/visual-tools";
 import type { ToolResult } from "@openreel/agent";
 import type { Project } from "@openreel/core/types/project";
+import { hasMediaSource } from "@openreel/core/types/media-source";
 import { createMediaClip } from "@openreel/core/editing/premiere-edits";
 import { interpretedDisplaySize } from "@openreel/core/media/interpretation";
 import { calculateProjectDuration } from "@openreel/core/timeline/project-duration";
@@ -11,7 +12,7 @@ import { isPrivacyMode, recordBlockedWrite } from "../privacy-mode";
 
 function sourceProject(project: Project, mediaId: string): Project {
   const media = project.mediaLibrary.items.find(item => item.id === mediaId);
-  if (!media?.blob || (media.type !== "video" && media.type !== "image")) {
+  if (!media || !hasMediaSource(media) || (media.type !== "video" && media.type !== "image")) {
     throw new Error("Select an available video or image in the media library");
   }
   const { frameRate, duration } = media.metadata;

@@ -90,7 +90,7 @@ export function createProxyBridge(): ProxyBridge {
             ? nativeJob.status === "failed" ? "error" : nativeJob.status === "running" ? "encoding" : "queued"
             : entry?.status === "queued" || entry?.status === "encoding" || entry?.status === "error" ? entry.status : undefined;
           const state = proxyDisplayState(item, {
-            fullAvailable: !item.isPlaceholder && !item.isPending && Boolean(item.blob || item.fileHandle),
+            fullAvailable: !item.isPlaceholder && !item.isPending && Boolean(item.blob || item.fileHandle || item.remoteSource),
             proxyAvailable: !missing[item.id] && ((entry?.status === "ready" && !!entry.persisted) || file?.exists === true),
             job,
           });

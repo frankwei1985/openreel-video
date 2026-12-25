@@ -1,10 +1,11 @@
-import { createMediaImageBitmap, initializeMediaEngine, SpeedEngine, type Clip, type MediaItem, type Project, type Rectangle, type TrackingFrameProvider } from "@openreel/core";
+import { createMediaImageBitmap, hasMediaSource, initializeMediaEngine, mediaIdentityOf, mediaSourceOf, SpeedEngine, type Clip, type MediaItem, type Project, type Rectangle, type TrackingFrameProvider } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
 import { useTimelineStore } from "../stores/timeline-store";
 import { useUIStore } from "../stores/ui-store";
 
 export function motionTrackingSourceSignature(project: Project, clip: Clip, media: MediaItem): string {
-  return JSON.stringify({ mediaId: media.id, sourceFile: media.sourceFile, metadata: media.metadata,
+  const source = mediaSourceOf(media);
+  return JSON.stringify({ mediaId: media.id, sourceFile: media.sourceFile, source: source ? mediaIdentityOf(source) : null, metadata: media.metadata,
     frameRate: project.settings.frameRate, inPoint: clip.inPoint, outPoint: clip.outPoint, duration: clip.duration,
     speed: clip.speed, reversed: clip.reversed, speedKeyframes: clip.speedKeyframes, freezeFrames: clip.freezeFrames });
 }
@@ -28,7 +29,7 @@ function trackingSourceTarget(clipId: string) {
   const media = project.mediaLibrary.items.find(media => media.id === clip?.mediaId);
   if (!clip || !track || track.type === "audio" || !media || (media.type !== "video" && media.type !== "image")) throw new Error("Select a video or image clip to track");
   if (track.locked || useUIStore.getState().exportState.isExporting || useUIStore.getState().effectApplicationClipId !== null || useTimelineStore.getState().playbackLockedReason) throw new Error("Unlock the clip and finish exporting before tracking");
-  if (!media.blob || typeof media.blob.arrayBuffer !== "function") throw new Error("Relink the source media before tracking");
+  if (!hasMediaSource(media)) throw new Error("Relink the source media before tracking");
   return { project, clip, media };
 }
 
@@ -52,10 +53,12 @@ export function createMotionTrackingSource(clipId: string, region: Rectangle, si
   let decoder: Awaited<ReturnType<TrackingMediaEngine["createExportDecoder"]>> = null;
   let image: ImageBitmap | null = null, disposed = false;
   let still: ImageData | null = null;
+  const sourceIdentity = mediaSourceOf(media) ? mediaIdentityOf(mediaSourceOf(media)!) : null;
   const assertCurrent = () => {
     if (signal.aborted || disposed) throw new DOMException("Tracking cancelled", "AbortError");
     const current = trackingSourceTarget(clipId);
-    if (current.project.id !== project.id || current.media.blob !== media.blob
+    const currentSource = mediaSourceOf(current.media);
+    if (current.project.id !== project.id || (currentSource ? mediaIdentityOf(currentSource) : null) !== sourceIdentity
       || motionTrackingSourceSignature(current.project, current.clip, current.media) !== signature) throw new Error("The tracking source changed; analyze it again");
   };
   const readFrame: TrackingFrameProvider = async frame => {
@@ -76,7 +79,7 @@ export function createMotionTrackingSource(clipId: string, region: Rectangle, si
       if (!decoder) {
         engine = await initializeMediaEngine();
         assertCurrent();
-        decoder = await engine.createExportDecoder(decoderId, media.blob!, width);
+        decoder = await engine.createExportDecoder(decoderId, mediaSourceOf(media)!, width);
         if (signal.aborted || disposed) engine.disposeExportDecoder(decoderId);
         assertCurrent();
         if (!decoder) throw new Error("Could not decode this video for tracking");

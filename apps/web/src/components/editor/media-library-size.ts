@@ -5,7 +5,7 @@ export function getMediaFileSize(item: MediaItem): number | null {
   for (const size of [
     item.metadata?.fileSize,
     item.sourceFile?.size,
-    item.blob?.size,
+    item.blob?.size ?? item.remoteSource?.size,
   ]) {
     if (typeof size === "number" && Number.isFinite(size) && size > 0)
       return size;

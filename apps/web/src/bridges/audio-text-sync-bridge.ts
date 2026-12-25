@@ -1,5 +1,6 @@
 import {
   getBeatSyncEngine,
+  readMediaSourceBlob,
   type ClipTiming,
   type ClipInfo,
   type SyncProgress,
@@ -198,7 +199,8 @@ export class BeatSyncBridge {
     }
 
     const mediaItem = store.getMediaItem(clip.mediaId);
-    if (!mediaItem?.blob) {
+    const sourceBlob = mediaItem?.blob ?? (mediaItem?.remoteSource ? await readMediaSourceBlob(mediaItem.remoteSource).catch(() => null) : null);
+    if (!mediaItem || !sourceBlob) {
       this.setState({ error: "Media blob not found" });
       return;
     }
@@ -213,7 +215,7 @@ export class BeatSyncBridge {
 
     try {
       const audioBlob = await this.extractAudioFromBlob(
-        mediaItem.blob,
+        sourceBlob,
         clip.inPoint ?? 0,
         Math.min(clip.outPoint, clip.inPoint + clip.duration),
         clip.audioTrackIndex ?? 0,

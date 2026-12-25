@@ -196,7 +196,8 @@ function queueInApp(mediaIds: readonly string[], quality: PreviewProxyPreset, fo
     const item = items.find((candidate) => candidate.id === id);
     if (!item) result.skipped.push({ id, reason: "Media not found." });
     else if (item.type !== "video") result.skipped.push({ id, reason: "Only video can be proxied." });
-    else if (item.isPlaceholder || item.isPending || (!item.blob && !item.fileHandle)) result.skipped.push({ id, reason: "The full-resolution media is offline. Relink it first." });
+    else if (item.isPlaceholder || item.isPending || (!item.blob && !item.fileHandle && !item.remoteSource)) result.skipped.push({ id, reason: "The full-resolution media is offline. Relink it first." });
+    else if (item.remoteSource && !item.blob) result.skipped.push({ id, reason: "Object-storage media streams directly; no proxy is needed." });
     else if (item.subclip) result.skipped.push({ id, reason: "Subclips share their parent's proxy." });
     else if (item.proxy && !force && previewProxyCache.store.getState().entries[id]?.status === "ready") result.skipped.push({ id, reason: "Already has a proxy." });
     else {
@@ -455,7 +456,8 @@ function onProjectChange(): void {
     for (const id of pendingResume) {
       const item = items.find((candidate) => candidate.id === id);
       if (!item || item.proxy) continue;
-      if (item.isPlaceholder || (!item.blob && !item.fileHandle)) still.push(id);
+      if (item.isPlaceholder || (!item.blob && !item.fileHandle && !item.remoteSource)) still.push(id);
+      else if (item.remoteSource && !item.blob) continue;
       else resume.push(id);
     }
     pendingResume = still;

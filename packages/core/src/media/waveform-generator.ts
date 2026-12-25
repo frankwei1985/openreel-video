@@ -1,4 +1,5 @@
 import type { WaveformData, WaveformCacheEntry } from "./types";
+import type { MediaSourceInput } from "../types/media-source";
 import type { WaveformRecord, IStorageEngine } from "../storage/types";
 import { MediaBunnyEngine, getMediaEngine } from "./mediabunny-engine";
 
@@ -48,7 +49,7 @@ export class WaveformGenerator {
   }
 
   async generateWaveform(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaId: string,
     options: WaveformGeneratorOptions = {},
   ): Promise<WaveformData> {
@@ -88,7 +89,7 @@ export class WaveformGenerator {
   }
 
   async generateMultiResolutionWaveform(
-    file: File | Blob,
+    file: MediaSourceInput,
     mediaId: string,
     resolutions: number[] = [
       WAVEFORM_RESOLUTIONS.OVERVIEW,

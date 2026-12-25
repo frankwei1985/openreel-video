@@ -3,7 +3,7 @@ import type {
   MulticamManifest,
   MulticamReactionCue,
 } from "@openreel/core";
-import { detectMulticamReactionCues } from "@openreel/core";
+import { detectMulticamReactionCues, readMediaSourceBlob } from "@openreel/core";
 import type { ResolvedMulticamSource } from "../components/editor/inspector/multicam-workflow";
 
 const FACE_MODEL =
@@ -54,8 +54,9 @@ export async function analyzeMulticamFaceReactions(
       const source = sources.find(
         (entry) => entry.angle.id === camera.id || entry.clip.id === camera.clipId,
       );
-      if (!source?.media.blob) continue;
-      const url = URL.createObjectURL(source.media.blob);
+      const mediaBlob = source?.media.blob ?? (source?.media.remoteSource ? await readMediaSourceBlob(source.media.remoteSource).catch(() => null) : null);
+      if (!source || !mediaBlob) continue;
+      const url = URL.createObjectURL(mediaBlob);
       const video = document.createElement("video");
       video.muted = true;
       video.preload = "auto";

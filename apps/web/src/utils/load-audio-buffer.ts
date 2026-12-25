@@ -1,3 +1,5 @@
+import { isMediaSourceRef, readMediaSourceBlob, type MediaSourceInput } from "@openreel/core";
+
 interface AudioLoadProgress {
   stage: "extracting" | "decoding";
   progress: number;
@@ -11,10 +13,38 @@ interface LoadAudioBufferOptions {
 
 export const loadAudioBuffer = async (
   audioContext: AudioContext | BaseAudioContext,
-  blob: Blob,
+  source: MediaSourceInput,
   options: LoadAudioBufferOptions = {},
 ): Promise<AudioBuffer | null> => {
   const audioTrackIndex = options.audioTrackIndex ?? 0;
+
+  // Object storage: stream the track as HTTP ranges without buffering the whole file.
+  if (isMediaSourceRef(source)) {
+    try {
+      const { decodeAudioBufferStreaming } = await import("@openreel/core/media");
+      options.onProgress?.({
+        stage: "extracting",
+        progress: 0.08,
+        message: "Extracting audio track",
+      });
+      const streamed = await decodeAudioBufferStreaming(audioContext, source, audioTrackIndex, 6);
+      if (streamed.status === "ok") {
+        options.onProgress?.({
+          stage: "decoding",
+          progress: 1,
+          message: "Audio ready for analysis",
+        });
+        return streamed.buffer;
+      }
+      if (streamed.status === "none") return null;
+    } catch {
+      // Fall through to the single in-memory download below.
+    }
+  }
+
+  const blob: Blob = isMediaSourceRef(source)
+    ? await readMediaSourceBlob(source)
+    : source;
 
   try {
     const { extractAudioWav } = await import("@openreel/core/media");

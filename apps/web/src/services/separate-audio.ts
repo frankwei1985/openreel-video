@@ -1,10 +1,12 @@
 import { v4 as uuidv4 } from "uuid";
-import type { MediaItem } from "@openreel/core";
+import { readMediaSourceBlob, type MediaItem } from "@openreel/core";
 import { getMediaBridge, initializeMediaBridge } from "../bridges/media-bridge";
 
 /** Materialize each recorded stream as its own audio-only media source. */
 export async function extractAudioTracks(media: MediaItem): Promise<MediaItem[]> {
-  if (!media.blob) {
+  // Object-storage media has no local bytes: fetch the one source copy for stream extraction.
+  const blob = media.blob ?? (media.remoteSource ? await readMediaSourceBlob(media.remoteSource) : null);
+  if (!blob) {
     throw new Error("Relink the original video before separating its audio.");
   }
 
@@ -19,8 +21,8 @@ export async function extractAudioTracks(media: MediaItem): Promise<MediaItem[]>
   if (count <= 1) {
     try {
       count = nativeMediaAvailable()
-        ? await probeAudioStreamCountViaNative(media.blob)
-        : (await getFFmpegFallback().probeAudioStreams(media.blob)).audioStreamCount;
+        ? await probeAudioStreamCountViaNative(blob)
+        : (await getFFmpegFallback().probeAudioStreams(blob)).audioStreamCount;
     } catch {
       // Older projects may lack a stream count. Extraction still validates stream 0.
     }
@@ -35,7 +37,7 @@ export async function extractAudioTracks(media: MediaItem): Promise<MediaItem[]>
   const baseName = media.name.replace(/\.[^.]+$/, "");
   // Extract sequentially to bound decoder memory use on long recordings.
   for (let index = 0; index < count; index++) {
-    const wav = await extractAudioWav(media.blob, index);
+    const wav = await extractAudioWav(blob, index);
     const file = new File([wav], `${baseName} - Audio ${index + 1}.wav`, {
       type: "audio/wav",
     });

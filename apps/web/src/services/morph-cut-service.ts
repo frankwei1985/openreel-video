@@ -1,4 +1,4 @@
-import type { Clip, MediaItem, Transition } from "@openreel/core";
+import { hasMediaSource, type Clip, type MediaItem, type Transition } from "@openreel/core";
 import { useEngineStore } from "../stores/engine-store";
 import { useProjectStore } from "../stores/project-store";
 import { getMorphCutRegistry } from "@openreel/core/video/morph-cut/registry";
@@ -41,7 +41,7 @@ export function collectMorphCutTargets(project: ReturnType<typeof useProjectStor
       if (!clipA || !clipB) continue;
       const mediaA = project.mediaLibrary.items.find((item) => item.id === clipA.mediaId);
       const mediaB = project.mediaLibrary.items.find((item) => item.id === clipB.mediaId);
-      if (!mediaA?.blob || !mediaB?.blob) continue;
+      if (!mediaA || !mediaB || !hasMediaSource(mediaA) || !hasMediaSource(mediaB)) continue;
       targets.push({ transition, clipA, clipB, mediaA, mediaB });
     }
   }

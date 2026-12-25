@@ -7,6 +7,8 @@ import {
   mirrorSpeakersToTranslations,
   ensureSpeakerProfiles,
   labelCuesBySpeaker,
+  mediaIdentityOf,
+  mediaSourceOf,
   type Clip,
   type MediaItem,
   type Subtitle,
@@ -102,20 +104,21 @@ async function diarizeCaptionsUntracked(options: DiarizeOptions = {}): Promise<D
   const audioContext = new AudioContext();
   try {
     const segments: Array<{ id: string; samples: Float32Array }> = [];
-    let previous: { blob: Blob; track?: number; buffer: AudioBuffer } | undefined;
+    let previous: { sourceId: string; track?: number; buffer: AudioBuffer } | undefined;
     // Cues in clip order so adjacent cues share one decode.
     const ordered = withAudio.sort((a, b) => a.cue.startTime - b.cue.startTime);
     for (let i = 0; i < ordered.length; i++) {
       if (options.signal?.aborted) throw new DOMException("Speaker detection cancelled.", "AbortError");
       const { cue, source } = ordered[i];
       const { clip, media } = source as NonNullable<typeof source>;
-      const blob = media.blob ?? (media.fileHandle ? await media.fileHandle.getFile() : null);
-      if (!blob) return { success: false, message: "Reconnect the source media before detecting speakers." };
+      const mediaSource = mediaSourceOf(media) ?? (media.fileHandle ? await media.fileHandle.getFile() : null);
+      if (!mediaSource) return { success: false, message: "Reconnect the source media before detecting speakers." };
+      const sourceId = mediaIdentityOf(mediaSource);
       let buffer: AudioBuffer | null =
-        previous && previous.blob === blob && previous.track === clip.audioTrackIndex ? previous.buffer : null;
+        previous && previous.sourceId === sourceId && previous.track === clip.audioTrackIndex ? previous.buffer : null;
       if (!buffer) {
-        buffer = await loadAudioBuffer(audioContext, blob, { audioTrackIndex: clip.audioTrackIndex });
-        if (buffer) previous = { blob, track: clip.audioTrackIndex, buffer };
+        buffer = await loadAudioBuffer(audioContext, mediaSource, { audioTrackIndex: clip.audioTrackIndex });
+        if (buffer) previous = { sourceId, track: clip.audioTrackIndex, buffer };
       }
       options.onProgress?.((i / ordered.length) * 0.4, "Reading audio…");
       if (!buffer) continue;

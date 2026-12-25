@@ -1,4 +1,4 @@
-import { createMediaImageBitmap, type Project } from "@openreel/core";
+import { createMediaImageBitmap, isMediaSourceRef, mediaSourceOf, readMediaSourceBlob, type Project } from "@openreel/core";
 import { requestThumbnail } from "../../services/preview-thumbnail-worker";
 import { containWithin, decodeVideoBackdrop } from "./playhead-video-frame";
 import { selectPreviewSource } from "./panels/effect-previews/source-selection";
@@ -25,7 +25,8 @@ export async function decodePlayheadFrame(
   });
   if (!source) return null;
   const media = project.mediaLibrary.items.find((item) => item.id === source.mediaId);
-  if (!media?.blob || media.nativeSource) return null;
+  const sourceInput = mediaSourceOf(media);
+  if (!media || !sourceInput || media.nativeSource) return null;
   const canvas = document.createElement("canvas");
   if (source.mediaType === "image") {
     const bitmap = await createMediaImageBitmap(media);
@@ -39,16 +40,18 @@ export async function decodePlayheadFrame(
       bitmap.close();
     }
   }
+  // The preview worker takes Blobs only; an object-storage video is fetched for this poster frame.
+  const blob = isMediaSourceRef(sourceInput) ? await readMediaSourceBlob(sourceInput) : sourceInput;
   if (signal?.aborted) return null;
   const reply = await requestThumbnail(
-    { type: "backdrop", blob: media.blob, time: source.posterSourceTime, max }, { signal },
+    { type: "backdrop", blob, time: source.posterSourceTime, max }, { signal },
   ).catch(() => null);
   if (signal?.aborted) {
     if (reply?.type === "backdrop") reply.bitmap?.close();
     return null;
   }
   const frame = reply?.type === "backdrop" && reply.bitmap
-    ? reply.bitmap : await decodeVideoBackdrop(media.blob, source.posterSourceTime, max, signal);
+    ? reply.bitmap : await decodeVideoBackdrop(blob, source.posterSourceTime, max, signal);
   if (!frame) return null;
   try {
     canvas.width = frame.width;

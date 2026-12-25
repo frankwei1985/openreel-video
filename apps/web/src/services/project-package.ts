@@ -1,6 +1,7 @@
 import {
   createProjectSerializer,
   createStorageEngine,
+  readMediaSourceBlob,
   type MediaItem,
   type Project,
 } from "@openreel/core";
@@ -78,11 +79,11 @@ export function projectMediaSummary(project: Pick<Project, "mediaLibrary">) {
   return {
     count: project.mediaLibrary.items.length,
     bytes: project.mediaLibrary.items.reduce(
-      (total, item) => total + (item.blob?.size ?? item.metadata.fileSize ?? 0),
+      (total, item) => total + (item.blob?.size ?? item.remoteSource?.size ?? item.metadata.fileSize ?? 0),
       0,
     ),
     missing: project.mediaLibrary.items
-      .filter((item) => !item.blob && !item.fileHandle)
+      .filter((item) => !item.blob && !item.fileHandle && !item.remoteSource)
       .map((item) => item.name),
   };
 }
@@ -107,7 +108,8 @@ export async function createProjectPackage(
         ? item.blob
         : item.fileHandle
           ? await item.fileHandle.getFile()
-          : await options.resolveMedia?.(item);
+          : await options.resolveMedia?.(item)
+            ?? (item.remoteSource ? await readMediaSourceBlob(item.remoteSource).catch(() => null) : null);
     checkCancelled(options.signal);
     if (!(blob instanceof Blob) || blob.size === 0) {
       throw new Error(
@@ -128,6 +130,8 @@ export async function createProjectPackage(
       ...project.mediaLibrary,
       items: project.mediaLibrary.items.map(({ thumbnailPixelAspect: _marker, ...item }) => ({
         ...item,
+        // The package carries the bytes itself: the remote reference must not leak into the backup.
+        remoteSource: undefined,
         thumbnailUrl: null,
         filmstripThumbnails: undefined,
         waveformData: null,

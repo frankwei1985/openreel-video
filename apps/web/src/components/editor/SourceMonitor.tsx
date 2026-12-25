@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@openreel/ui";
-import { effectiveVrProperties, getRawDeveloper, isDevelopedRaw, isVrProperties, mediaImageVersion, type MediaItem } from "@openreel/core";
+import { effectiveVrProperties, getRawDeveloper, isDevelopedRaw, isVrProperties, mediaImageVersion, readMediaSourceBlob, type MediaItem, type MediaSourceRef } from "@openreel/core";
+import { readCachedRemoteBlob } from "../../utils/remote-blob-cache";
 import { addSourceMarker } from "../../services/clip-marker-commands";
 import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore } from "../../stores/timeline-store";
@@ -119,36 +120,55 @@ function useBlobUrl(blob: Blob | null | undefined): string | null {
   return url;
 }
 
+/** Object-storage items have no local bytes: download the remote object once for the monitor element. */
+function useRemoteMediaBlob(source: MediaSourceRef | undefined): Blob | null {
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const key = source ? `${source.key}@${source.version}` : null;
+  useEffect(() => {
+    setBlob(null);
+    if (!source) return;
+    let cancelled = false;
+    readMediaSourceBlob(source)
+      .then((next) => { if (!cancelled) setBlob(next); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return blob;
+}
+
 /**
  * What the source monitor shows for a media item: its own file, except camera RAW stills the browser cannot
  * decode, which are developed with their current RAW Source Settings.
  */
 function useMediaDisplayUrl(media: MediaItem | undefined): string | null {
-  const plain = useBlobUrl(media && !isDevelopedRaw(media) ? media.blob : null);
+  const plainMedia = media && !isDevelopedRaw(media) ? media : undefined;
+  const remoteBlob = useRemoteMediaBlob(plainMedia && !plainMedia.blob ? plainMedia.remoteSource : undefined);
+  const plain = useBlobUrl(plainMedia ? plainMedia.blob ?? remoteBlob : null);
   const [developed, setDeveloped] = useState<string | null>(null);
   const key = media && isDevelopedRaw(media) ? `${media.id}${mediaImageVersion(media)}` : null;
   useEffect(() => {
-    if (!key || !media?.blob || !media.raw?.settings) {
+    if (!key || !media?.raw?.settings || (!media.blob && !media.remoteSource)) {
       setDeveloped(null);
       return;
     }
     let cancelled = false;
     let created: string | null = null;
-    getRawDeveloper()
-      .develop({ sourceKey: `${media.id}:${media.blob.size}`, blob: media.blob, settings: media.raw.settings, maxLongEdge: 2048 })
-      .then((frame) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = frame.width;
-        canvas.height = frame.height;
-        canvas.getContext("2d")?.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, frame.width, frame.height), 0, 0);
-        return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      })
-      .then((blob) => {
-        if (cancelled || !blob) return;
-        created = URL.createObjectURL(blob);
-        setDeveloped(created);
-      })
-      .catch(() => undefined);
+    void (async () => {
+      // Object-storage RAW stills have no local bytes: fetch the camera file once to develop it.
+      const blob = media.blob ?? await readCachedRemoteBlob(media.remoteSource!);
+      if (cancelled) return;
+      const frame = await getRawDeveloper().develop({ sourceKey: `${media.id}:${blob.size}`, blob, settings: media.raw!.settings!, maxLongEdge: 2048 });
+      if (cancelled) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      canvas.getContext("2d")?.putImageData(new ImageData(frame.rgba as Uint8ClampedArray<ArrayBuffer>, frame.width, frame.height), 0, 0);
+      const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (cancelled || !png) return;
+      created = URL.createObjectURL(png);
+      setDeveloped(created);
+    })().catch(() => undefined);
     return () => {
       cancelled = true;
       if (created) URL.revokeObjectURL(created);

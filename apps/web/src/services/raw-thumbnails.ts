@@ -1,5 +1,6 @@
 import { getRawDeveloper, isDevelopedRaw, mediaImageVersion, type MediaItem } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
+import { readCachedRemoteBlob } from "../utils/remote-blob-cache";
 
 /**
  * Keeps the media-library thumbnail of a RAW still in step with its RAW Source
@@ -12,11 +13,12 @@ const seen = new Map<string, string>();
 let started = false;
 
 async function regenerate(item: MediaItem, version: string): Promise<void> {
-  if (!item.blob || !item.raw?.settings) return;
+  if ((!item.blob && !item.remoteSource) || !item.raw?.settings) return;
   try {
+    const blob = item.blob ?? await readCachedRemoteBlob(item.remoteSource!);
     const frame = await getRawDeveloper().develop({
-      sourceKey: `${item.id}:${item.blob.size}`,
-      blob: item.blob,
+      sourceKey: `${item.id}:${blob.size}`,
+      blob,
       settings: { ...item.raw.settings, demosaic: "draft" },
       maxLongEdge: THUMBNAIL_EDGE,
     });

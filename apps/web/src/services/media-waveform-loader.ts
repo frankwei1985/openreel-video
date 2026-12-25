@@ -1,4 +1,4 @@
-import type { MediaItem, Project } from "@openreel/core";
+import { hasMediaSource, mediaIdentityOf, mediaSourceOf, type MediaItem, type Project } from "@openreel/core";
 
 export const hasMediaWaveform = (item: MediaItem): boolean => {
   const peaks = item.waveformData;
@@ -14,19 +14,40 @@ const hasAudio = (item: MediaItem) =>
       item.metadata.channels > 0 ||
       (item.metadata.audioTrackCount ?? 0) > 0));
 
+const blobIds = new WeakMap<Blob, number>();
+let nextBlobId = 1;
+const blobIdentityOf = (blob: Blob): string => {
+  let id = blobIds.get(blob);
+  if (!id) {
+    id = nextBlobId++;
+    blobIds.set(blob, id);
+  }
+  return `blob:${id}:${blob.size}:${blob.type}`;
+};
+
+/** Stable identity of the item's bytes: local blob instance or remote object key + version. */
+const sourceIdOf = (item: MediaItem): string | null => {
+  const source = mediaSourceOf(item);
+  if (!source) return null;
+  return mediaIdentityOf(source).startsWith("remote:")
+    ? mediaIdentityOf(source)
+    : blobIdentityOf(source as Blob);
+};
+
 type Job = {
   projectId: string;
-  item: MediaItem & { blob: Blob };
+  item: MediaItem;
+  sourceId: string;
   controller: AbortController;
 };
 interface WaveformLoaderOptions {
   generate: (
-    item: MediaItem & { blob: Blob },
+    item: MediaItem,
     signal: AbortSignal,
   ) => Promise<Float32Array | null>;
   publish: (
     projectId: string,
-    item: MediaItem & { blob: Blob },
+    item: MediaItem,
     peaks: Float32Array,
   ) => void;
 }
@@ -37,7 +58,7 @@ export class MediaWaveformLoader {
   private items = new Map<string, MediaItem>();
   private queued: Job[] = [];
   private active = new Map<string, Job>();
-  private failed = new Map<string, Blob>();
+  private failed = new Map<string, string>();
   private disposed = false;
   private ready = false;
   private includeVideo = true;
@@ -50,8 +71,9 @@ export class MediaWaveformLoader {
     this.items = new Map(
       project.mediaLibrary.items.map((item) => [item.id, item]),
     );
-    for (const [id, blob] of this.failed) {
-      if (this.items.get(id)?.blob !== blob) this.failed.delete(id);
+    for (const [id, sourceId] of this.failed) {
+      const item = this.items.get(id);
+      if (!item || sourceIdOf(item) !== sourceId) this.failed.delete(id);
     }
     this.ready = ready;
     this.includeVideo = includeVideo;
@@ -59,29 +81,31 @@ export class MediaWaveformLoader {
       if (!this.current(job)) job.controller.abort();
     }
     this.queued = project.mediaLibrary.items.flatMap((item) => {
+      const sourceId = sourceIdOf(item);
+      if (!sourceId) return [];
       const running = this.active.get(item.id);
       if (
         !this.eligible(item) ||
-        this.failed.get(item.id) === item.blob ||
+        this.failed.get(item.id) === sourceId ||
         (running &&
           running.projectId === project.id &&
-          running.item.blob === item.blob &&
+          running.sourceId === sourceId &&
           !running.controller.signal.aborted)
       )
         return [];
       return [
-        { projectId: project.id, item, controller: new AbortController() },
+        { projectId: project.id, item, sourceId, controller: new AbortController() },
       ];
     });
     this.pump();
   }
 
-  private eligible(item: MediaItem): item is MediaItem & { blob: Blob } {
+  private eligible(item: MediaItem): boolean {
     return (
       this.ready &&
       !item.isPlaceholder &&
       !item.isPending &&
-      item.blob instanceof Blob &&
+      hasMediaSource(item) &&
       hasAudio(item) &&
       (item.type !== "video" || this.includeVideo) &&
       !hasMediaWaveform(item)
@@ -94,7 +118,7 @@ export class MediaWaveformLoader {
       !job.controller.signal.aborted &&
       job.projectId === this.projectId &&
       !!item &&
-      item.blob === job.item.blob &&
+      sourceIdOf(item) === job.sourceId &&
       this.eligible(item)
     );
   }
@@ -106,7 +130,7 @@ export class MediaWaveformLoader {
       );
       if (index < 0) return;
       const [job] = this.queued.splice(index, 1);
-      if (!this.current(job) || this.failed.get(job.item.id) === job.item.blob)
+      if (!this.current(job) || this.failed.get(job.item.id) === job.sourceId)
         continue;
       this.active.set(job.item.id, job);
       void this.run(job);
@@ -121,9 +145,9 @@ export class MediaWaveformLoader {
       if (!this.current(job)) return;
       if (peaks?.length && peaks.every(Number.isFinite)) {
         this.options.publish(job.projectId, job.item, peaks);
-      } else this.failed.set(job.item.id, job.item.blob);
+      } else this.failed.set(job.item.id, job.sourceId);
     } catch {
-      if (this.current(job)) this.failed.set(job.item.id, job.item.blob);
+      if (this.current(job)) this.failed.set(job.item.id, job.sourceId);
     } finally {
       if (this.active.get(job.item.id) === job) this.active.delete(job.item.id);
       this.pump();

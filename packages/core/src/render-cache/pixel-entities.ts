@@ -98,9 +98,18 @@ function stableBlobIdentity(item: MediaItem, stamp: string | undefined): unknown
     native,
     // Size + mtime of the file on disk when the host can stat it (desktop); catches a file replaced at the same path.
     stamp,
+    // Object-storage sources have no local blob: key on the immutable object key + version instead.
+    remote: item.remoteSource
+      ? {
+          key: item.remoteSource.key,
+          version: item.remoteSource.version,
+          size: item.remoteSource.size,
+          type: item.remoteSource.type,
+        }
+      : undefined,
     size: native ? undefined : blob?.size,
     type: native ? undefined : blob?.type,
-    modified: native ? undefined : blob?.lastModified,
+    modified: native ? undefined : item.remoteSource?.lastModified ?? blob?.lastModified,
     source: item.sourceFile
       ? { name: item.sourceFile.name, size: item.sourceFile.size, lastModified: item.sourceFile.lastModified, path: item.sourceFile.path }
       : undefined,
@@ -112,7 +121,11 @@ function mediaFingerprint(item: MediaItem | undefined, stable = false, stamp?: s
   if (!item) return "missing";
   return stableStringify({
     type: item.type,
-    blob: stable ? stableBlobIdentity(item, stamp) : identityOf(item.blob),
+    blob: stable
+      ? stableBlobIdentity(item, stamp)
+      : item.remoteSource
+        ? `remote:${item.remoteSource.key}@${item.remoteSource.version}`
+        : identityOf(item.blob),
     handle: stable ? undefined : identityOf(item.fileHandle),
     placeholder: item.isPlaceholder === true,
     duration: item.metadata?.duration,

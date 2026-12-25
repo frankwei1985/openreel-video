@@ -977,6 +977,7 @@ export class InverseActionGenerator {
       type: item.type,
       fileHandle: item.fileHandle,
       blob: item.blob,
+      ...(item.remoteSource ? { remoteSource: item.remoteSource } : {}),
       metadata: { ...item.metadata },
       thumbnailUrl: item.thumbnailUrl,
       waveformData: item.waveformData

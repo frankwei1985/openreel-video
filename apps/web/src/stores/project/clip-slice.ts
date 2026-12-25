@@ -170,7 +170,9 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
         const videoClip = currentSourceTrack?.clips.find((clip) => clip.id === clipId);
         if (current.project.id !== project.id || !videoClip ||
             videoClip.mediaId !== mediaItem.id ||
-            current.project.mediaLibrary.items.find((m) => m.id === mediaItem.id)?.blob !== mediaItem.blob) {
+            current.project.mediaLibrary.items.find((m) => m.id === mediaItem.id)?.blob !== mediaItem.blob ||
+            current.project.mediaLibrary.items.find((m) => m.id === mediaItem.id)?.remoteSource?.key !== mediaItem.remoteSource?.key ||
+            current.project.mediaLibrary.items.find((m) => m.id === mediaItem.id)?.remoteSource?.version !== mediaItem.remoteSource?.version) {
           return {
             success: false,
             error: { code: "INVALID_PARAMS" as const, message: "The video or project changed during audio separation. Try again." },

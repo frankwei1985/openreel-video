@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { mediaSourceOf } from "@openreel/core";
 import { getMediaBridge } from "../bridges/media-bridge";
 import { useProjectStore } from "../stores/project-store";
 import { useUIStore } from "../stores/ui-store";
@@ -15,9 +16,12 @@ export function useMediaWaveforms(ready: boolean): void {
     const instance = new MediaWaveformLoader({
       generate: async (item, signal) => {
         // These peaks were stripped from the saved project. Decode the actual
-        // current blob instead of reusing a cache keyed to an older source.
+        // current source (local blob or object-storage ranges) instead of
+        // reusing a cache keyed to an older source.
+        const source = mediaSourceOf(item);
+        if (!source) return null;
         const data = await getMediaBridge().generateWaveform(
-          item.blob,
+          source,
           item.id,
           100,
           { enableCaching: false, signal },
@@ -29,10 +33,14 @@ export function useMediaWaveforms(ready: boolean): void {
           const item = state.project.mediaLibrary.items.find(
             (candidate) => candidate.id === source.id,
           );
+          const sameSource = Boolean(item) && (item!.blob !== null || source.blob !== null
+            ? item!.blob === source.blob
+            : item!.remoteSource?.key === source.remoteSource?.key &&
+              item!.remoteSource?.version === source.remoteSource?.version);
           if (
             state.project.id !== projectId ||
             !item ||
-            item.blob !== source.blob ||
+            !sameSource ||
             item.isPlaceholder ||
             item.isPending ||
             hasMediaWaveform(item)

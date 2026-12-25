@@ -188,11 +188,11 @@ export function materializePortableEdit(doc: PortableEdit, current: Project): { 
   validatePortableEdit(doc);
   const missing: string[] = [];
   const items: MediaItem[] = doc.project.media.map((ref) => {
-    const candidates = current.mediaLibrary.items.filter((m) => m.type === ref.type && m.blob && (m.id === ref.id || ref.sourceFile && m.sourceFile?.name === ref.sourceFile.name && m.sourceFile.size === ref.sourceFile.size));
+    const candidates = current.mediaLibrary.items.filter((m) => m.type === ref.type && (m.blob || m.remoteSource) && (m.id === ref.id || ref.sourceFile && m.sourceFile?.name === ref.sourceFile.name && m.sourceFile.size === ref.sourceFile.size));
     const exact = candidates.find((m) => m.id === ref.id);
     const found = exact ?? (candidates.length === 1 ? candidates[0] : undefined);
     if (!found) missing.push(ref.id);
-    return { ...ref, metadata: found?.metadata ?? ref.metadata, fileHandle: found?.fileHandle ?? null, blob: found?.blob ?? null, thumbnailUrl: found?.thumbnailUrl ?? null, waveformData: found?.waveformData ?? null, filmstripThumbnails: found?.filmstripThumbnails, thumbnailPixelAspect: found?.thumbnailPixelAspect, isPlaceholder: !found };
+    return { ...ref, metadata: found?.metadata ?? ref.metadata, fileHandle: found?.fileHandle ?? null, blob: found?.blob ?? null, ...(found?.remoteSource ? { remoteSource: found.remoteSource } : {}), thumbnailUrl: found?.thumbnailUrl ?? null, waveformData: found?.waveformData ?? null, filmstripThumbnails: found?.filmstripThumbnails, thumbnailPixelAspect: found?.thumbnailPixelAspect, isPlaceholder: !found };
   });
   const duration = Math.max(0, ...doc.project.timeline.tracks.flatMap((t) => t.clips.map((c) => c.startTime + c.duration)), ...doc.project.textClips.map((c) => c.startTime + c.duration), ...doc.project.timeline.subtitles.map((s) => s.endTime));
   const project = { ...current, name: doc.project.name, settings: doc.project.settings, timeline: { ...mapTimelineEffectParams(doc.project.timeline, toRuntimeVideoEffectParams), duration }, textClips: doc.project.textClips, mediaLibrary: { items }, shapeClips: [], svgClips: [], stickerClips: [], adjustmentLayers: [], masks: [], particleEffects: [], multicamGroups: [], compoundClips: [], nestedInstances: [], motionCompositions: [], motionInstances: [], generatedShaders: [], creation: undefined };

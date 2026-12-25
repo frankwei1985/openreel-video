@@ -30,7 +30,7 @@ import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { isPremiereProjectFile, openTimelineFileForImport } from "../../services/timeline-interchange";
 import { isCaptionFileName } from "../../services/caption-file-names";
-import { MEDIA_COLUMNS, RAW_FILE_ACCEPT, groupCinemaDng, interpretedDisplaySize, type MediaItem } from "@openreel/core";
+import { MEDIA_COLUMNS, RAW_FILE_ACCEPT, groupCinemaDng, interpretedDisplaySize, mediaIdentityOf, mediaSourceOf, readMediaSourceBlob, type MediaItem, type MediaSourceRef } from "@openreel/core";
 import { enqueueImportBatch, takeNextImportBatch, type PendingImportBatch } from "../../services/import-batch-queue";
 import { importCinemaDngSequence, looksLikeCinemaDngFrame } from "../../services/cinemadng-sequence";
 import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
@@ -265,11 +265,29 @@ const THUMBNAIL_WAIT_MS = 8000;
  * Shimmer only while a poster frame can still arrive. Images can show their own bytes at once;
  * anything that never produced a thumbnail settles to the plain type tile instead of shimmering forever.
  */
+function useRemoteImageBlob(source: MediaSourceRef | undefined): Blob | null {
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const key = source ? `${source.key}@${source.version}` : null;
+  useEffect(() => {
+    setBlob(null);
+    if (!source) return;
+    let cancelled = false;
+    readMediaSourceBlob(source)
+      .then((next) => { if (!cancelled) setBlob(next); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return blob;
+}
+
 function useThumbnailState(item: MediaItem): { waiting: boolean; imageUrl: string | null } {
   const eligible = !item.thumbnailUrl && item.type !== "audio" && !item.isPlaceholder && !item.isPending && !item.kieaiError;
   const [expired, setExpired] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const blob = item.type === "image" ? item.blob : null;
+  // Object-storage stills have no local bytes: fetch the remote object once for the tile.
+  const remoteBlob = useRemoteImageBlob(item.type === "image" && !item.blob ? item.remoteSource : undefined);
+  const blob = item.type === "image" ? item.blob ?? remoteBlob : null;
   useEffect(() => {
     if (!eligible || !blob) { setImageUrl(null); return; }
     let url: string;
@@ -1284,10 +1302,12 @@ export const AssetsPanel: React.FC = () => {
     const ownsSource = () => {
       const current = useProjectStore.getState();
       const source = current.project.mediaLibrary.items.find(media => media.id === item.id);
-      return imageDialogMounted.current && imageOpenRequest.current === request && current.project.id === owner.project.id && current.actionExecutor === owner.actionExecutor && source !== undefined && source.blob === item.blob && source.sourceFile === item.sourceFile;
+      const sourceIdentity = source ? mediaSourceOf(source) : null;
+      const itemIdentity = mediaSourceOf(item);
+      return imageDialogMounted.current && imageOpenRequest.current === request && current.project.id === owner.project.id && current.actionExecutor === owner.actionExecutor && source !== undefined && sourceIdentity !== null && itemIdentity !== null && mediaIdentityOf(sourceIdentity) === mediaIdentityOf(itemIdentity) && source.sourceFile === item.sourceFile;
     };
     try {
-      const blob = await loadMediaBlob(item.id);
+      const blob = item.remoteSource ? await readMediaSourceBlob(item.remoteSource) : await loadMediaBlob(item.id);
       if (!ownsSource()) return;
       if (!blob) { toast.error(translateNow("Asset not found"), translateNow("Cannot load the image data for this asset.")); return; }
       const mimeType = blob.type || (item.name.match(/\.png$/i) ? "image/png" : "image/jpeg");

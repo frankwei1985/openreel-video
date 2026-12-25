@@ -7,6 +7,8 @@ import {
   findReduceReverbEffect,
   getReduceReverbParams,
   getRealtimeAudioGraph,
+  hasMediaSource,
+  mediaSourceOf,
   planReduceReverbAction,
   sanitizeReduceReverbParams,
   type Action,
@@ -102,9 +104,9 @@ const running = new Map<string, RunningJob>();
 /** The buffer Reduce Reverb works on for a clip: decoded and spectrally repaired, exactly like the preview and the export. */
 async function reverbSource(clip: Clip): Promise<AudioBuffer | null> {
   const media = findMedia(clip);
-  if (!media?.blob) return null;
+  if (!media || !hasMediaSource(media)) return null;
   const graph = getRealtimeAudioGraph();
-  const { buffer } = await decodeClipAudioBuffer(graph.getAudioContext(), media.blob, clip.audioTrackIndex ?? 0, media.metadata?.channels);
+  const { buffer } = await decodeClipAudioBuffer(graph.getAudioContext(), mediaSourceOf(media)!, clip.audioTrackIndex ?? 0, media.metadata?.channels);
   if (!buffer) return null;
   const spectral = await graph.prepareSpectralRepair(buffer, clip.audioEffects);
   return spectral.buffer;
@@ -221,7 +223,7 @@ export async function applyReduceReverb(clipIds: readonly string[], change: { am
         result.skipped.push({ clipId: clip.id, reason: `The track "${track.name}" is locked.` });
         continue;
       }
-      if (!findMedia(clip)?.blob) {
+      if (!findMedia(clip) || !hasMediaSource(findMedia(clip))) {
         result.skipped.push({ clipId: clip.id, reason: "The clip has no audio to process." });
         continue;
       }

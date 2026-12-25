@@ -38,7 +38,7 @@ export const QuickEditBar: React.FC<QuickEditBarProps> = ({
   if (!clip || !track) return null;
 
   const disabled = track.locked || busy || exporting || playbackLocked || applyingEffect;
-  const unavailableSource = media?.isPlaceholder || (!media?.blob && !media?.fileHandle);
+  const unavailableSource = media?.isPlaceholder || !(media?.blob || media?.fileHandle || media?.remoteSource);
   const openSection = (sectionId: string) => {
     useInspectorNavigationStore.getState().requestSection(sectionId, clipId);
   };

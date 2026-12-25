@@ -1,5 +1,5 @@
 import { backgroundTasks } from "@openreel/core/tasks/task-registry";
-import { DEFAULT_WARP_SETTINGS, getWarpRegistry, normalizeWarpSettings, isWarpAnalysis, warpPlanFor, dropWarpNeighbours } from "@openreel/core";
+import { DEFAULT_WARP_SETTINGS, getWarpRegistry, normalizeWarpSettings, isWarpAnalysis, readMediaSourceBlob, warpPlanFor, dropWarpNeighbours } from "@openreel/core";
 import type { Clip, WarpAnalysis, WarpSettings } from "@openreel/core";
 import { warpAnalysisKey } from "@openreel/core/video/stabilization/warp/registry";
 import { useProjectStore } from "../stores/project-store";
@@ -64,13 +64,16 @@ export async function startWarpStabilizer(clipId: string, settings?: Partial<War
   const registry = getWarpRegistry();
   if (!clip || controllers.has(clipId)) return;
   const media = useProjectStore.getState().getMediaItem(clip.mediaId);
-  if (!media?.blob) {
+  // Stabilization reads the whole source: an object-storage clip is fetched once into memory.
+  let blob: Blob | null = media?.blob ?? null;
+  if (!blob && media?.remoteSource) blob = await readMediaSourceBlob(media.remoteSource).catch(() => null);
+  if (!media || !blob) {
     registry.setJob(clipId, { status: "failed", message: "The footage for this clip is not available" });
     return;
   }
   const warp = normalizeWarpSettings({ ...(baseOf(clip).warp ?? DEFAULT_WARP_SETTINGS), ...settings });
-  registry.setFootage(clipId, { blob: media.blob, mediaId: media.id });
-  const key = warpAnalysisKey(media.id, media.blob.size, clip.inPoint, clip.outPoint);
+  registry.setFootage(clipId, { blob, mediaId: media.id });
+  const key = warpAnalysisKey(media.id, blob.size, clip.inPoint, clip.outPoint);
   const have = warpAnalysisCovers(clip) ? clip.stabilization?.warpAnalysis : registry.getCached(key);
   if (have) {
     registry.putCached(key, have);
@@ -91,7 +94,7 @@ export async function startWarpStabilizer(clipId: string, settings?: Partial<War
         const onTaskCancel = controller.signal;
         const { analyseWarpFootage } = await import("@openreel/core/video/stabilization/warp/analysis-client");
         return analyseWarpFootage(
-          { blob: media.blob as Blob, startTime: clip.inPoint, endTime: clip.outPoint },
+          { blob: blob as Blob, startTime: clip.inPoint, endTime: clip.outPoint },
           {
             signal: onTaskCancel,
             onProgress: (fraction) => {

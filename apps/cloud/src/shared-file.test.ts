@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sharedFile } from './shared-file';
+import { isSupportedMediaType, sharedFile } from './shared-file';
 
 describe('shared media downloads', () => {
   it('preserves a normal video name and normalizes codec parameters', () => {
@@ -8,5 +8,13 @@ describe('shared media downloads', () => {
   it('uses the media format for legacy names and defaults unknown data to a binary attachment', () => {
     expect(sharedFile('Folder/Final take.raw', 'video/webm').name).toBe('Final take.webm');
     expect(sharedFile('Draft', '')).toEqual({ name: 'Draft.bin', type: 'application/octet-stream' });
+  });
+  it('accepts camera RAW (DNG) uploads as media', () => {
+    expect(isSupportedMediaType('image/x-adobe-dng')).toBe(true);
+    expect(isSupportedMediaType('image/dng')).toBe(true);
+    expect(sharedFile('Camera/IMG_0001.dng', 'image/x-adobe-dng')).toEqual({
+      name: 'IMG_0001.dng',
+      type: 'image/x-adobe-dng',
+    });
   });
 });

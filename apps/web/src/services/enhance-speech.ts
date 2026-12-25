@@ -7,6 +7,8 @@ import {
   getRealtimeAudioGraph,
   getSharedSpectralRepairCache,
   getSpectralRepairRegions,
+  hasMediaSource,
+  mediaSourceOf,
   planEnhanceSpeechAction,
   planEnhanceSpeechChange,
   sanitizeEnhanceBalance,
@@ -116,9 +118,9 @@ const running = new Map<string, RunningJob>();
  */
 async function enhanceSource(clip: Clip): Promise<AudioBuffer | null> {
   const media = findMedia(clip);
-  if (!media?.blob) return null;
+  if (!media || !hasMediaSource(media)) return null;
   const graph = getRealtimeAudioGraph();
-  const { buffer } = await decodeClipAudioBuffer(graph.getAudioContext(), media.blob, clip.audioTrackIndex ?? 0, media.metadata?.channels);
+  const { buffer } = await decodeClipAudioBuffer(graph.getAudioContext(), mediaSourceOf(media)!, clip.audioTrackIndex ?? 0, media.metadata?.channels);
   if (!buffer) return null;
   const regions = getSpectralRepairRegions(clip.audioEffects);
   let source = buffer;
@@ -221,7 +223,7 @@ export async function applyEnhanceSpeech(clipIds: readonly string[], mix = 100):
         result.skipped.push({ clipId: clip.id, reason: `The track "${track.name}" is locked.` });
         continue;
       }
-      if (!findMedia(clip)?.blob) {
+      if (!findMedia(clip) || !hasMediaSource(findMedia(clip))) {
         result.skipped.push({ clipId: clip.id, reason: "The clip has no audio to enhance." });
         continue;
       }

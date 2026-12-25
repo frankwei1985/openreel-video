@@ -3,7 +3,7 @@ import type { ActionExecutor, MediaItem, Project } from "@openreel/core";
 import { useProjectStore } from "../../stores/project-store";
 
 /** Runtime-only fields of a media item that never travel (the peer relinks the file by name/fingerprint). */
-const RUNTIME_MEDIA_FIELDS = ["blob", "fileHandle", "thumbnailUrl", "waveformData", "filmstripThumbnails", "nativeSource", "originalUrl"] as const;
+const RUNTIME_MEDIA_FIELDS = ["blob", "fileHandle", "remoteSource", "thumbnailUrl", "waveformData", "filmstripThumbnails", "nativeSource", "originalUrl"] as const;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -18,7 +18,7 @@ export function wireMediaItem(item: MediaItem): MediaItem {
     thumbnailUrl: null,
     waveformData: null,
     isPlaceholder: true,
-    sourceFile: item.sourceFile ?? (item.blob instanceof File ? { name: item.blob.name, size: item.blob.size, lastModified: item.blob.lastModified } : { name: item.name, size: item.blob?.size ?? 0, lastModified: 0 }),
+    sourceFile: item.sourceFile ?? (item.blob instanceof File ? { name: item.blob.name, size: item.blob.size, lastModified: item.blob.lastModified } : { name: item.name, size: item.blob?.size ?? item.remoteSource?.size ?? 0, lastModified: item.remoteSource?.lastModified ?? 0 }),
   } as MediaItem;
 }
 

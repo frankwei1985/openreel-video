@@ -198,7 +198,7 @@ export async function executeEditingTool(name: string, args: Record<string, unkn
     if (name === "inspect_media") {
       const media = host.getProject().mediaLibrary.items.find((m) => m.id === args.mediaId);
       if (!media) throw new Error("Media ID was not found");
-      return { ok: true, summary: "Decoded media metadata", data: { id: media.id, name: media.name, type: media.type, metadata: media.metadata, available: !!media.blob } };
+      return { ok: true, summary: "Decoded media metadata", data: { id: media.id, name: media.name, type: media.type, metadata: media.metadata, available: Boolean(media.blob || media.remoteSource) } };
     }
     if (name === "update_audio_effect") {
       const effect = host.getProject().timeline.tracks.flatMap((t) => t.clips).find((c) => c.id === args.clipId)?.audioEffects.find((e) => e.id === args.effectId);

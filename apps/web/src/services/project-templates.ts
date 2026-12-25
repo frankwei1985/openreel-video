@@ -1,4 +1,4 @@
-import type { Project, Template, TemplateCategory } from "@openreel/core";
+import { readMediaSourceBlob, type Project, type Template, type TemplateCategory } from "@openreel/core";
 import { useProjectStore } from "../stores/project-store";
 import { useEngineStore } from "../stores/engine-store";
 import { useTimelineStore } from "../stores/timeline-store";
@@ -58,7 +58,8 @@ export async function resolveTemplateMedia<
         ? item.blob
         : item.fileHandle && typeof item.fileHandle.getFile === "function"
           ? await item.fileHandle.getFile()
-          : await loadMediaBlob(item.id);
+          : await loadMediaBlob(item.id)
+            ?? (item.remoteSource ? await readMediaSourceBlob(item.remoteSource).catch(() => null) : null);
     assertOwner(owner, signal);
     const latest = useProjectStore
       .getState()
@@ -66,6 +67,8 @@ export async function resolveTemplateMedia<
     if (
       !latest ||
       latest.blob !== item.blob ||
+      latest.remoteSource?.key !== item.remoteSource?.key ||
+      latest.remoteSource?.version !== item.remoteSource?.version ||
       latest.fileHandle !== item.fileHandle
     )
       throw new Error("The selected media changed. Choose it again.");
@@ -139,7 +142,8 @@ export async function saveProjectTemplate(
           ? source.blob
           : source.fileHandle && typeof source.fileHandle.getFile === "function"
             ? await source.fileHandle.getFile()
-            : await loadMediaBlob(source.id);
+            : await loadMediaBlob(source.id)
+              ?? (source.remoteSource ? await readMediaSourceBlob(source.remoteSource).catch(() => null) : null);
       assertOwner(owner, signal);
       if (!(blob instanceof Blob) || blob.size === 0)
         throw new Error(

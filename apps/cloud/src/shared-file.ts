@@ -3,6 +3,7 @@ const mediaFormats: Record<string, string> = {
   'audio/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a',
   'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg',
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'image/x-adobe-dng': 'dng', 'image/dng': 'dng',
 };
 
 /** Media types the vault accepts; same whitelist `sharedFile` derives stored names from. */

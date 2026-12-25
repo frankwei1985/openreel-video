@@ -34,6 +34,9 @@ import {
 
 import { getTrackTransitionAudioFades } from "../audio/transition-audio-fades";
 import { resolveClipPlaybackAudioParams, resolveClipVolumeAutomation } from "../audio/clip-audio-resolution";
+import { decodeAudioBufferStreaming } from "../media/decode-audio-streaming";
+import { readMediaSourceBlob } from "../media/media-source";
+import { hasMediaSource, isMediaSourceRef, mediaSourceOf, type MediaSourceRef } from "../types/media-source";
 
 export class PlaybackController {
   private videoEngine: VideoEngine | null = null;
@@ -648,7 +651,7 @@ export class PlaybackController {
         if (clipEnd <= time || clip.startTime > time + 1) continue;
 
         const mediaItem = mediaLibrary.items.find((m) => m.id === clip.mediaId);
-        if (!mediaItem?.blob || !getMediaItemCapabilities(mediaItem).audio) {
+        if (!mediaItem || !hasMediaSource(mediaItem) || !getMediaItemCapabilities(mediaItem).audio) {
           continue;
         }
 
@@ -698,7 +701,8 @@ export class PlaybackController {
       for (const clip of track.clips) {
         const mediaItem = mediaLibrary.items.find((m) => m.id === clip.mediaId);
         if (
-          mediaItem?.blob &&
+          mediaItem &&
+          hasMediaSource(mediaItem) &&
           getMediaItemCapabilities(mediaItem).audio &&
           !this.audioBufferCache.has(mediaItem.id)
         ) {
@@ -711,7 +715,7 @@ export class PlaybackController {
 
     for (const mediaId of mediaIdsToPreload) {
       const mediaItem = mediaLibrary.items.find((m) => m.id === mediaId);
-      if (mediaItem?.blob) {
+      if (mediaItem && hasMediaSource(mediaItem)) {
         decodePromises.push(this.decodeAudioBuffer(mediaItem));
       }
     }
@@ -722,6 +726,7 @@ export class PlaybackController {
   private async decodeAudioBuffer(mediaItem: {
     id: string;
     blob?: Blob | null;
+    remoteSource?: MediaSourceRef;
   }): Promise<AudioBuffer | null> {
     if (this.audioBufferCache.has(mediaItem.id)) {
       return this.audioBufferCache.get(mediaItem.id) || null;
@@ -731,7 +736,8 @@ export class PlaybackController {
       return this.audioDecodePromises.get(mediaItem.id) || null;
     }
 
-    if (!mediaItem.blob) return null;
+    const source = mediaSourceOf(mediaItem);
+    if (!source) return null;
 
     const failedAt = this.audioDecodeFailedAt.get(mediaItem.id);
     if (
@@ -742,12 +748,23 @@ export class PlaybackController {
     }
 
     const audioContext = this.masterClock.getAudioContext();
+    const decoded = isMediaSourceRef(source)
+      ? (async (): Promise<AudioBuffer | null> => {
+          // Object storage: stream the audio track as HTTP ranges; only fall back to one
+          // in-memory download when the browser cannot stream the container natively.
+          const streamed = await decodeAudioBufferStreaming(audioContext, source, 0, 6);
+          if (streamed.status === "ok") return streamed.buffer;
+          if (streamed.status === "none") return null;
+          const blob = await readMediaSourceBlob(source);
+          return audioContext.decodeAudioData(await blob.arrayBuffer());
+        })()
+      : source
+          .arrayBuffer()
+          .then((arrayBuffer) => audioContext.decodeAudioData(arrayBuffer));
 
-    const decodePromise = mediaItem.blob
-      .arrayBuffer()
-      .then((arrayBuffer) => audioContext.decodeAudioData(arrayBuffer))
+    const decodePromise = decoded
       .then((buffer) => {
-        this.audioBufferCache.set(mediaItem.id, buffer);
+        if (buffer) this.audioBufferCache.set(mediaItem.id, buffer);
         this.audioDecodePromises.delete(mediaItem.id);
         return buffer;
       })
@@ -764,11 +781,12 @@ export class PlaybackController {
   private getOrDecodeAudioBuffer(mediaItem: {
     id: string;
     blob?: Blob | null;
+    remoteSource?: MediaSourceRef;
   }): AudioBuffer | null {
     const cached = this.audioBufferCache.get(mediaItem.id);
     if (cached) return cached;
 
-    if (!mediaItem.blob) return null;
+    if (!hasMediaSource(mediaItem)) return null;
 
     this.decodeAudioBuffer(mediaItem);
 

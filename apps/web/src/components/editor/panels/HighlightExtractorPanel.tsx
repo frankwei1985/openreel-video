@@ -10,6 +10,7 @@ import React, { useState, useCallback } from "react";
 
 
 import { Sparkles, Play, Check, Loader2 } from "@/icons/lucide-compat";
+import { readMediaSourceBlob } from "@openreel/core";
 import { useProjectStore } from "../../../stores/project-store";
 import { useTimelineStore } from "../../../stores/timeline-store";
 import { applyHighlightRanges } from "../../../services/highlight-apply";
@@ -56,7 +57,7 @@ export const HighlightExtractorPanel: React.FC<HighlightExtractorPanelProps> = (
     if (!clip) return;
 
     const mediaItem = getMediaItem(clip.mediaId);
-    if (!mediaItem?.blob) {
+    if (!mediaItem || (!mediaItem.blob && !mediaItem.remoteSource)) {
       setError(translateNow("Media not found or not loaded"));
       return;
     }
@@ -69,7 +70,8 @@ export const HighlightExtractorPanel: React.FC<HighlightExtractorPanelProps> = (
       setPhase("Decoding audio...");
       setProgress(10);
 
-      const arrayBuffer = await mediaItem.blob.arrayBuffer();
+      const blob = mediaItem.blob ?? await readMediaSourceBlob(mediaItem.remoteSource!);
+      const arrayBuffer = await blob.arrayBuffer();
       const audioContext = new OfflineAudioContext(1, 44100, 44100);
       const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
 

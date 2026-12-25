@@ -5,6 +5,7 @@ import type { Project } from "../types/project";
 import type { Clip } from "../types/timeline";
 import { getCompoundClipId } from "../timeline/timeline-items";
 import { broadcastDeliveryProblem, isBroadcastCodec } from "./broadcast";
+import { hasMediaSource } from "../types/media-source";
 
 type MediaBunnyModule = typeof import("mediabunny");
 
@@ -61,7 +62,7 @@ export function getMissingExportMedia(project: Project, range?: VideoExportSetti
   return [...referenced].flatMap((id) => {
     const item = project.mediaLibrary.items.find((candidate) => candidate.id === id);
     if (!item) return [id];
-    if (["video", "audio", "image"].includes(item.type) && (!item.blob || item.isPlaceholder)) return [item.name || id];
+    if (["video", "audio", "image"].includes(item.type) && (!hasMediaSource(item) || item.isPlaceholder)) return [item.name || id];
     return [];
   });
 }

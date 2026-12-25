@@ -1,4 +1,5 @@
-import type { Project, Clip, Track } from "@openreel/core";
+import { hasMediaSource, mediaSourceOf, type Project, type Clip, type Track } from "@openreel/core";
+import { loadAudioBuffer } from "../utils/load-audio-buffer";
 
 export const buildTriggerTrackBuffer = async (
   project: Project,
@@ -42,7 +43,7 @@ export const buildTriggerTrackBuffer = async (
         (item) => item.id === sourceClip.mediaId,
       );
 
-      if (!mediaItem?.blob) {
+      if (!mediaItem || !hasMediaSource(mediaItem)) {
         continue;
       }
 
@@ -60,10 +61,8 @@ export const buildTriggerTrackBuffer = async (
       }
 
       try {
-        const arrayBuffer = await mediaItem.blob.arrayBuffer();
-        const decodedBuffer = await decodeContext.decodeAudioData(
-          arrayBuffer.slice(0),
-        );
+        const decodedBuffer = await loadAudioBuffer(decodeContext, mediaSourceOf(mediaItem)!);
+        if (!decodedBuffer) continue;
         const source = offlineContext.createBufferSource();
         const gainNode = offlineContext.createGain();
         const playbackRate = Math.max(0.1, sourceClip.speed ?? 1);

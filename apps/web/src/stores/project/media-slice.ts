@@ -87,9 +87,35 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           onProgress?.("Reading camera RAW");
           const { item } = await buildRawMediaItem(file, uuidv4());
           if (!ownsRequest()) return unavailableResult();
+          const rawBlob = item.blob;
+          if (!rawBlob) throw new Error("Could not read the RAW file data.");
+          // Object storage: upload the item's RAW bytes (DNG camera file, or the developed
+          // still for ImageIO formats). Development and previews fetch them on demand.
+          let remoteSource: MediaSourceRef | undefined;
+          if (isObjectStorageMediaEnabled()) {
+            try {
+              onProgress?.("Uploading to object storage");
+              remoteSource = await uploadMediaToVault(rawBlob, { name: file.name, signal: options?.signal });
+              if (!ownsRequest()) return unavailableResult();
+            } catch (error) {
+              if (cancelled()) return cancelledResult();
+              const message = error instanceof Error ? error.message : translateNow("Upload failed");
+              console.error("[ProjectStore] Failed to upload RAW media to object storage:", error);
+              if (isPrivacyMode()) {
+                toast.error(translateNow("Media could not be uploaded to object storage"), message);
+                return { success: false, error: { code: "DECODE_ERROR" as const, message } };
+              }
+              toast.warning(
+                translateNow("Media could not be uploaded to object storage"),
+                translateNow("The file stays in this browser only; reloading the page may lose it."),
+              );
+            }
+          }
           const rawPath = nativePathForFile(file);
           const newRawItem: MediaItem = {
             ...item,
+            blob: remoteSource ? null : rawBlob,
+            ...(remoteSource ? { remoteSource } : {}),
             sourceFile: {
               name: file.name,
               size: file.size,
@@ -106,11 +132,13 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
             modifiedAt: Date.now(),
           };
           set({ project: rawProject });
-          try {
-            await saveMediaBlob(rawProject.id, newRawItem.id, newRawItem.blob as Blob, newRawItem.metadata);
-          } catch (err) {
-            console.error("[ProjectStore] Failed to persist media blob:", err);
-            toast.warning(translateNow("Media could not be saved in browser storage"), translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }));
+          if (!remoteSource) {
+            try {
+              await saveMediaBlob(rawProject.id, newRawItem.id, rawBlob, newRawItem.metadata);
+            } catch (err) {
+              console.error("[ProjectStore] Failed to persist media blob:", err);
+              toast.warning(translateNow("Media could not be saved in browser storage"), translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }));
+            }
           }
           return { success: true, actionId: newRawItem.id };
         } catch (error) {
@@ -244,7 +272,9 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           name: file.name,
           type: mediaType,
           fileHandle: null,
-          blob: file,
+          // Object storage: the remote object is the only copy, so no local bytes are kept or
+          // written to IndexedDB. Without a remote reference the local file stays as before.
+          blob: remoteSource ? null : file,
           ...(remoteSource ? { remoteSource } : {}),
           metadata: {
             ...(source?.stockSource ? { stockSource: { ...source.stockSource } } : {}),
@@ -304,19 +334,21 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
         createdThumbnails.clear();
         set({ project: updatedProject });
 
-        try {
-          await saveMediaBlob(
-            updatedProject.id,
-            newMediaItem.id,
-            file,
-            newMediaItem.metadata,
-          );
-        } catch (err) {
-          console.error("[ProjectStore] Failed to persist media blob:", err);
-          toast.warning(
-            translateNow("Media could not be saved in browser storage"),
-            translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }),
-          );
+        if (!remoteSource) {
+          try {
+            await saveMediaBlob(
+              updatedProject.id,
+              newMediaItem.id,
+              file,
+              newMediaItem.metadata,
+            );
+          } catch (err) {
+            console.error("[ProjectStore] Failed to persist media blob:", err);
+            toast.warning(
+              translateNow("Media could not be saved in browser storage"),
+              translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }),
+            );
+          }
         }
 
         if (mediaType === "video" && !thumbnailUrl) {
@@ -324,9 +356,9 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
             try {
               const beforeRetry = get();
               if (beforeRetry.project.id !== updatedProject.id || beforeRetry.actionExecutor !== actionExecutor ||
-                !beforeRetry.project.mediaLibrary.items.some(item => item.id === newMediaItem.id && item.blob === file && !item.thumbnailUrl)) return;
+                !beforeRetry.project.mediaLibrary.items.some(item => item.id === newMediaItem.id && item.blob === newMediaItem.blob && item.remoteSource?.key === newMediaItem.remoteSource?.key && !item.thumbnailUrl)) return;
               const thumbs = await mediaBridge.generateThumbnailsForMedia(
-                newMediaItem.blob ?? file,
+                file,
                 mediaType,
               );
               if (thumbs.length > 0) {
@@ -335,7 +367,8 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
                 const mediaIndex = currentProject.mediaLibrary.items.findIndex(
                   (m) => m.id === newMediaItem.id,
                 );
-                if (mediaIndex !== -1 && currentProject.mediaLibrary.items[mediaIndex].blob === file) {
+                const pending = mediaIndex !== -1 ? currentProject.mediaLibrary.items[mediaIndex] : undefined;
+                if (pending && pending.blob === newMediaItem.blob && pending.remoteSource?.key === newMediaItem.remoteSource?.key) {
                   const updatedItems = [...currentProject.mediaLibrary.items];
                   updatedItems[mediaIndex] = {
                     ...updatedItems[mediaIndex],
@@ -510,6 +543,28 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           }
         }
 
+        // Object-storage mode: replaced media is uploaded too, so the item never keeps a
+        // local-only copy. Privacy mode is fail-closed; outside privacy mode it falls back to local.
+        let remoteSource: MediaSourceRef | undefined;
+        if (isObjectStorageMediaEnabled()) {
+          try {
+            remoteSource = await uploadMediaToVault(file);
+            if (!ownsReplacement()) return unavailableResult();
+          } catch (error) {
+            if (!ownsReplacement()) return unavailableResult();
+            const message = error instanceof Error ? error.message : translateNow("Upload failed");
+            console.error("[ProjectStore] Failed to upload replacement media to object storage:", error);
+            if (isPrivacyMode()) {
+              toast.error(translateNow("Media could not be uploaded to object storage"), message);
+              return { success: false, error: { code: "DECODE_ERROR" as const, message } };
+            }
+            toast.warning(
+              translateNow("Media could not be uploaded to object storage"),
+              translateNow("The file stays in this browser only; reloading the page may lose it."),
+            );
+          }
+        }
+
         // Reconnecting offline media keeps everything the user organised around it (bin, label, notes, proxy, copy provenance).
         const preserved: Partial<MediaItem> = options?.restorePlaceholder
           ? Object.fromEntries(
@@ -527,7 +582,8 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           name: file.name,
           type: mediaType,
           fileHandle: null,
-          blob: file,
+          blob: remoteSource ? null : file,
+          ...(remoteSource ? { remoteSource } : {}),
           metadata: {
             duration: processedMedia.metadata.duration || 0,
             width: processedMedia.metadata.width || 0,
@@ -577,19 +633,21 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
           },
         });
 
-        try {
-          await saveMediaBlob(
-            currentProject.id,
-            updatedItem.id,
-            file,
-            updatedItem.metadata,
-          );
-        } catch (error) {
-          console.error("[ProjectStore] Failed to persist replacement media:", error);
-          toast.warning(
-            translateNow("Replacement media could not be saved in browser storage"),
-            translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }),
-          );
+        if (!remoteSource) {
+          try {
+            await saveMediaBlob(
+              currentProject.id,
+              updatedItem.id,
+              file,
+              updatedItem.metadata,
+            );
+          } catch (error) {
+            console.error("[ProjectStore] Failed to persist replacement media:", error);
+            toast.warning(
+              translateNow("Replacement media could not be saved in browser storage"),
+              translateNow("Keep the original {name} so you can relink it after reloading.", { name: String(file.name) }),
+            );
+          }
         }
 
         if (updatedItem.type === "video" && !updatedItem.thumbnailUrl) {
@@ -597,17 +655,20 @@ export function createMediaSlice(set: Set, get: Get): MediaSlice {
             try {
               const beforeRetry = get();
               if (beforeRetry.project.id !== project.id || beforeRetry.actionExecutor !== actionExecutor ||
-                !beforeRetry.project.mediaLibrary.items.some(item => item.id === mediaId && item.blob === file && !item.thumbnailUrl)) return;
+                !beforeRetry.project.mediaLibrary.items.some(item => item.id === mediaId && item.blob === updatedItem.blob && item.remoteSource?.key === updatedItem.remoteSource?.key && !item.thumbnailUrl)) return;
               const thumbs = await mediaBridge.generateThumbnailsForMedia(
-                updatedItem.blob ?? file,
+                file,
                 updatedItem.type,
               );
               if (thumbs.length > 0) {
                 const currentProject = get().project;
+                const pending = currentProject.mediaLibrary.items.find((item) => item.id === mediaId);
                 if (
                   currentProject.id !== project.id ||
                   get().actionExecutor !== actionExecutor ||
-                  currentProject.mediaLibrary.items.find((item) => item.id === mediaId)?.blob !== file
+                  !pending ||
+                  pending.blob !== updatedItem.blob ||
+                  pending.remoteSource?.key !== updatedItem.remoteSource?.key
                 ) return;
                 const updatedItemsWithThumbs =
                   currentProject.mediaLibrary.items.map((item) =>

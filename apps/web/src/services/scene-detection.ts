@@ -4,7 +4,9 @@ import {
   createSubclipItem,
   detectSceneTransitions,
   detectSceneTransitionsInWorker,
+  hasMediaSource,
   initializeMediaEngine,
+  mediaSourceOf,
   resolveSubclipParent,
   type Clip,
   type FadeRange,
@@ -102,7 +104,7 @@ export function sceneDetectionBlockReason(
   if (!media || media.type !== "video") return "Select a video clip.";
   if (isReversedClip(clip))
     return "Reversed clips are not supported. Turn off Reverse and try again.";
-  if (!media.blob || typeof media.blob.arrayBuffer !== "function")
+  if (!hasMediaSource(media))
     return "Relink the source media before detecting scenes.";
   return null;
 }
@@ -174,7 +176,7 @@ async function runSceneAnalysis(
   try {
     const decoder = await engine.createExportDecoder(
       decoderId,
-      media.blob!,
+      mediaSourceOf(media)!,
       SCENE_SAMPLE_WIDTH,
     );
     if (!decoder) throw new Error("This video cannot be decoded for analysis.");
